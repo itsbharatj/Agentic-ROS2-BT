@@ -19,12 +19,19 @@ from tf2_msgs.msg import TFMessage
 CUBES = ('cube_red', 'cube_green', 'cube_blue', 'cube_yellow')
 HALF = 0.02
 BOX_HALF = 0.09
+MIN_Z, RIM_Z = 0.015, 0.08
 # parking places for cubes a scene does not use, on the table behind the overhead view
 PARK = {n: (-0.27 , -0.45 + 0.08 * i) for i, n in enumerate(CUBES)}
 
 
 def yaw_of(q):
     return math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
+
+
+def inside(cube, box):
+    """Cube centre between the walls, below the rim, and resting above the table (not sunk into or through it)."""
+    dx, dy, c, s = cube[0] - box[0], cube[1] - box[1], math.cos(box[2]), math.sin(box[2])
+    return abs(dx * c + dy * s) < BOX_HALF and abs(dy * c - dx * s) < BOX_HALF and MIN_Z <= cube[2] < RIM_Z
 
 
 class SceneManager(Node):
@@ -119,16 +126,10 @@ class SceneManager(Node):
             res.state_json = json.dumps({'error': 'no poses from the simulator'})
             return res
         b = poses['box']
-        yaw = yaw_of(b.rotation)
-        out = {'cubes': {}, 'box': [round(b.translation.x, 4), round(b.translation.y, 4), round(yaw, 4)], 'in_box': []}
-        for n in CUBES:
-            p = poses[n].translation
-            out['cubes'][n] = [round(p.x, 4), round(p.y, 4), round(p.z, 4)]
-            dx, dy = p.x - b.translation.x, p.y - b.translation.y
-            u, v = dx * math.cos(yaw) + dy * math.sin(yaw), -dx * math.sin(yaw) + dy * math.cos(yaw)
-            # centre inside the walls and below the rim
-            if abs(u) < BOX_HALF and abs(v) < BOX_HALF and p.z < 0.08:
-                out['in_box'].append(n)
+        box = (b.translation.x, b.translation.y, yaw_of(b.rotation))
+        cubes = {n: (poses[n].translation.x, poses[n].translation.y, poses[n].translation.z) for n in CUBES}
+        out = {'cubes': {n: [round(v, 4) for v in p] for n, p in cubes.items()}, 'box': [round(v, 4) for v in box],
+               'in_box': [n for n, p in cubes.items() if inside(p, box)]}
         res.state_json = json.dumps(out)
         return res
 

@@ -9,6 +9,7 @@ controller_manager:
     use_sim_time: true
     joint_state_broadcaster:
       type: joint_state_broadcaster/JointStateBroadcaster
+
     arm_controller:
       type: joint_trajectory_controller/JointTrajectoryController
     gripper_controller:
@@ -45,3 +46,7 @@ gripper_controller:
     constraints:
       stopped_velocity_tolerance: 0.0
       goal_time: 0.0
+
+joint_state_broadcaster:
+  ros__parameters:
+    update_rate: 100

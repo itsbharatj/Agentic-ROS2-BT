@@ -11,11 +11,14 @@ fixed segments are recorded on first use and replayed later).
 
 ## World (metres, frame `world`)
 - `world` = robot base frame, table top is z=0, base bolted at the origin, x forward, y left.
-- Cubes: 0.04 side, names cube_red, cube_green, cube_blue, cube_yellow. Default region x 0.24..0.44, y -0.24..0.08, any yaw, centres >= 0.09 apart.
+- Cubes: 0.04 side, names cube_red, cube_green, cube_blue, cube_yellow. Default region x 0.24..0.39, y -0.24..0.08, any yaw, centres >= 0.09 apart.
+  (Was 0.44: `approach` is 0.10 above the cube, and beyond x = 0.39 the far corner is out of reach there with the gripper straight down.)
 - Box: model `box`, open top, inner 0.18 x 0.18, wall height 0.08, default centre (0.30, 0.27). Static but movable by reset.
+  The floor has a low wedge (ridge along the box's x axis, 0.034 high): the drop is replayed at one spot, and on a flat floor the cubes stack above the rim.
+  Release height 0.12. At that height box centres up to about 0.45 m from the base work: checked (0.30, 0.27), (0.38, 0.24), (0.36, 0.23), (0.20, 0.32); (0.40, 0.24) is out of reach.
 - Enclosure: static table, four corner posts, top frame, low-opacity or thin walls that do not block the camera or arm.
 - Overhead camera at (0.32, 0.03, 1.0) looking straight down, 960x720 RGB, 5 Hz, wide enough to see all cubes, the box and the base edge.
-  Image up/right directions must be documented by the sim package and `camera_info` must be right.
+  Image up = world +x, image right = world -y. Horizontal field of view 0.90 m at z=0; fx = fy = 1066.7, cx = 480, cy = 360.
 - Second camera `scene_cam` (640x480, 10 Hz, angled view) for videos only.
 - World name `yam_cell`. Gazebo Sim 8 (Harmonic), server only, `-r`.
 

@@ -68,7 +68,7 @@ def setup(context):
              remappings=remaps, parameters=[sim_time]),
         spawn,
         RegisterEventHandler(OnProcessExit(target_action=spawn, on_exit=[controllers])),
-        Node(package='yam_sim', executable='scene_manager.py', output='screen', parameters=[sim_time]),
+        Node(package='yam_sim', executable='scene_manager.py', output='screen'),
     ]
 
 

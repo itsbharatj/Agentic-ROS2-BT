@@ -2,7 +2,7 @@
 <robot name="yam" xmlns:xacro="http://www.ros.org/wiki/xacro">
   <!-- Arm: I2RT YAM v1. Gripper: I2RT linear_4310. See README.md for what was changed for simulation. -->
   <!-- finger_force: newtons per finger. This limit is what makes the closing force-limited. -->
-  <xacro:property name="finger_force" value="20.0" />
+  <xacro:property name="finger_force" value="28.0" />
   <!-- home: joints 1-6 at start-up, same as the SRDF "home" state -->
   <xacro:property name="home" value="${[0.0, 0.35, 0.5, -1.2, 0.0, 0.0]}" />
   <material name="dark">
@@ -698,7 +698,7 @@
     <child link="tip_left" />
     <axis xyz="0 0 -1" />
     <limit effort="${finger_force}" velocity="0.13" lower="0" upper="0.0475" />
-    <dynamics damping="5" friction="0" />
+    <dynamics damping="5" friction="8" />
   </joint>
   <joint name="joint8" type="prismatic">
     <origin xyz="-0.0450619 0.0238981 0.0566829" rpy="-1.57079208 0 1.57079633" />
@@ -706,7 +706,7 @@
     <child link="tip_right" />
     <axis xyz="0 0 -1" />
     <limit effort="${finger_force}" velocity="0.13" lower="0" upper="0.0475" />
-    <dynamics damping="5" friction="0" />
+    <dynamics damping="5" friction="8" />
   </joint>
   <link name="tcp" />
   <joint name="tcp_joint" type="fixed">
