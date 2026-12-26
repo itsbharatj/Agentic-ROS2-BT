@@ -1,0 +1,42 @@
+<root BTCPP_format="4" main_tree_to_execute="ClearTable">
+  <BehaviorTree ID="ClearTable">
+    <!-- Look, work through all cubes seen, look again. Ends when a look finds no cubes. -->
+    <RetryUntilSuccessful num_attempts="8" name="look_and_clear">
+      <Sequence>
+        <Home/>
+        <LocateObjects box_pose="{box_pose}"/>
+        <Fallback name="finished_or_work">
+          <Inverter><HasNextCube/></Inverter>
+          <!-- Returns FAILURE when NextCube runs out, which makes the outer loop look again. -->
+          <KeepRunningUntilFailure name="each_cube">
+            <Sequence>
+              <NextCube cube="{cube}" pose="{cube_pose}"/>
+              <Fallback name="clear_or_skip">
+                <Sequence>
+                  <RetryUntilSuccessful num_attempts="2" name="pick">
+                    <Sequence>
+                      <Approach target="{cube_pose}"/>
+                      <Grasp target="{cube_pose}"/>
+                    </Sequence>
+                  </RetryUntilSuccessful>
+                  <Carry/>
+                  <Fallback name="drop_in_box">
+                    <ReplaySegment recording="drop"/>
+                    <PlaceAt target="{box_pose}" release_height="0.12" record_as="drop"/>
+                  </Fallback>
+                  <MarkDone cube="{cube}"/>
+                </Sequence>
+                <ForceSuccess name="skip_cube">
+                  <Sequence>
+                    <RecordFailure cube="{cube}"/>
+                    <Home/>
+                  </Sequence>
+                </ForceSuccess>
+              </Fallback>
+            </Sequence>
+          </KeepRunningUntilFailure>
+        </Fallback>
+      </Sequence>
+    </RetryUntilSuccessful>
+  </BehaviorTree>
+</root>

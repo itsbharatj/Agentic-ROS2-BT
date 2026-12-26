@@ -1,0 +1,5 @@
+# {"cubes":{"cube_red":[x,y,yaw],...},"box":[x,y,yaw]}
+string scene_json
+---
+bool success
+string message

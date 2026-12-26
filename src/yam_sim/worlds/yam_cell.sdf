@@ -1,0 +1,103 @@
+<?xml version="1.0"?>
+<!-- YAM cell. World frame = robot base, table top at z = 0, x forward, y left. -->
+<sdf version="1.9">
+<world name="yam_cell">
+  <physics name="step" type="ignored"><max_step_size>0.002</max_step_size><real_time_factor>1.0</real_time_factor></physics>
+  <plugin filename="gz-sim-physics-system" name="gz::sim::systems::Physics"/>
+  <plugin filename="gz-sim-user-commands-system" name="gz::sim::systems::UserCommands"/>
+  <plugin filename="gz-sim-scene-broadcaster-system" name="gz::sim::systems::SceneBroadcaster"/>
+  <plugin filename="gz-sim-sensors-system" name="gz::sim::systems::Sensors"><render_engine>ogre2</render_engine></plugin>
+  <scene><ambient>0.55 0.55 0.55 1</ambient><background>0.82 0.85 0.88 1</background><shadows>true</shadows><grid>false</grid></scene>
+  <light type="directional" name="sun"><cast_shadows>true</cast_shadows><direction>-0.25 0.2 -1</direction><diffuse>0.75 0.75 0.75 1</diffuse><specular>0.1 0.1 0.1 1</specular></light>
+
+  <model name="table"><static>true</static><link name="link">
+      <collision name="top_c"><pose>0.22 0.02 -0.025 0 0 0</pose><geometry><box><size>1.10 1.20 0.05</size></box></geometry><surface><friction><ode><mu>0.6</mu><mu2>0.6</mu2></ode></friction></surface></collision>
+      <visual name="top_v"><pose>0.22 0.02 -0.025 0 0 0</pose><geometry><box><size>1.10 1.20 0.05</size></box></geometry><material><ambient>0.86 0.85 0.82 1</ambient><diffuse>0.86 0.85 0.82 1</diffuse><specular>0.05 0.05 0.05 1</specular></material></visual>
+  </link></model>
+
+  <!-- posts, top frame and thin see-through walls; walls are visual and collide -->
+  <model name="enclosure"><static>true</static><link name="link">
+      <collision name="post0_c"><pose>-0.31 -0.56 0.54 0 0 0</pose><geometry><box><size>0.03 0.03 1.08</size></box></geometry><surface><friction><ode><mu>0.6</mu><mu2>0.6</mu2></ode></friction></surface></collision>
+      <visual name="post0_v"><pose>-0.31 -0.56 0.54 0 0 0</pose><geometry><box><size>0.03 0.03 1.08</size></box></geometry><cast_shadows>false</cast_shadows><material><ambient>0.45 0.47 0.5 1</ambient><diffuse>0.45 0.47 0.5 1</diffuse><specular>0.05 0.05 0.05 1</specular></material></visual>
+      <collision name="post1_c"><pose>-0.31 0.6 0.54 0 0 0</pose><geometry><box><size>0.03 0.03 1.08</size></box></geometry><surface><friction><ode><mu>0.6</mu><mu2>0.6</mu2></ode></friction></surface></collision>
+      <visual name="post1_v"><pose>-0.31 0.6 0.54 0 0 0</pose><geometry><box><size>0.03 0.03 1.08</size></box></geometry><cast_shadows>false</cast_shadows><material><ambient>0.45 0.47 0.5 1</ambient><diffuse>0.45 0.47 0.5 1</diffuse><specular>0.05 0.05 0.05 1</specular></material></visual>
+      <collision name="post2_c"><pose>0.75 -0.56 0.54 0 0 0</pose><geometry><box><size>0.03 0.03 1.08</size></box></geometry><surface><friction><ode><mu>0.6</mu><mu2>0.6</mu2></ode></friction></surface></collision>
+      <visual name="post2_v"><pose>0.75 -0.56 0.54 0 0 0</pose><geometry><box><size>0.03 0.03 1.08</size></box></geometry><cast_shadows>false</cast_shadows><material><ambient>0.45 0.47 0.5 1</ambient><diffuse>0.45 0.47 0.5 1</diffuse><specular>0.05 0.05 0.05 1</specular></material></visual>
+      <collision name="post3_c"><pose>0.75 0.6 0.54 0 0 0</pose><geometry><box><size>0.03 0.03 1.08</size></box></geometry><surface><friction><ode><mu>0.6</mu><mu2>0.6</mu2></ode></friction></surface></collision>
+      <visual name="post3_v"><pose>0.75 0.6 0.54 0 0 0</pose><geometry><box><size>0.03 0.03 1.08</size></box></geometry><cast_shadows>false</cast_shadows><material><ambient>0.45 0.47 0.5 1</ambient><diffuse>0.45 0.47 0.5 1</diffuse><specular>0.05 0.05 0.05 1</specular></material></visual>
+      <collision name="beam_r_c"><pose>0.220 -0.56 1.095 0 0 0</pose><geometry><box><size>1.090 0.03 0.03</size></box></geometry><surface><friction><ode><mu>0.6</mu><mu2>0.6</mu2></ode></friction></surface></collision>
+      <visual name="beam_r_v"><pose>0.220 -0.56 1.095 0 0 0</pose><geometry><box><size>1.090 0.03 0.03</size></box></geometry><cast_shadows>false</cast_shadows><material><ambient>0.45 0.47 0.5 1</ambient><diffuse>0.45 0.47 0.5 1</diffuse><specular>0.05 0.05 0.05 1</specular></material></visual>
+      <collision name="beam_l_c"><pose>0.220 0.6 1.095 0 0 0</pose><geometry><box><size>1.090 0.03 0.03</size></box></geometry><surface><friction><ode><mu>0.6</mu><mu2>0.6</mu2></ode></friction></surface></collision>
+      <visual name="beam_l_v"><pose>0.220 0.6 1.095 0 0 0</pose><geometry><box><size>1.090 0.03 0.03</size></box></geometry><cast_shadows>false</cast_shadows><material><ambient>0.45 0.47 0.5 1</ambient><diffuse>0.45 0.47 0.5 1</diffuse><specular>0.05 0.05 0.05 1</specular></material></visual>
+      <collision name="beam_b_c"><pose>-0.31 0.020 1.095 0 0 0</pose><geometry><box><size>0.03 1.130 0.03</size></box></geometry><surface><friction><ode><mu>0.6</mu><mu2>0.6</mu2></ode></friction></surface></collision>
+      <visual name="beam_b_v"><pose>-0.31 0.020 1.095 0 0 0</pose><geometry><box><size>0.03 1.130 0.03</size></box></geometry><cast_shadows>false</cast_shadows><material><ambient>0.45 0.47 0.5 1</ambient><diffuse>0.45 0.47 0.5 1</diffuse><specular>0.05 0.05 0.05 1</specular></material></visual>
+      <collision name="beam_f_c"><pose>0.75 0.020 1.095 0 0 0</pose><geometry><box><size>0.03 1.130 0.03</size></box></geometry><surface><friction><ode><mu>0.6</mu><mu2>0.6</mu2></ode></friction></surface></collision>
+      <visual name="beam_f_v"><pose>0.75 0.020 1.095 0 0 0</pose><geometry><box><size>0.03 1.130 0.03</size></box></geometry><cast_shadows>false</cast_shadows><material><ambient>0.45 0.47 0.5 1</ambient><diffuse>0.45 0.47 0.5 1</diffuse><specular>0.05 0.05 0.05 1</specular></material></visual>
+      <collision name="beam_cam_c"><pose>0.32 0.020 1.095 0 0 0</pose><geometry><box><size>0.03 1.130 0.03</size></box></geometry><surface><friction><ode><mu>0.6</mu><mu2>0.6</mu2></ode></friction></surface></collision>
+      <visual name="beam_cam_v"><pose>0.32 0.020 1.095 0 0 0</pose><geometry><box><size>0.03 1.130 0.03</size></box></geometry><cast_shadows>false</cast_shadows><material><ambient>0.45 0.47 0.5 1</ambient><diffuse>0.45 0.47 0.5 1</diffuse><specular>0.05 0.05 0.05 1</specular></material></visual>
+      <collision name="wall_r_c"><pose>0.220 -0.56 0.54 0 0 0</pose><geometry><box><size>1.030 0.004 1.08</size></box></geometry><surface><friction><ode><mu>0.6</mu><mu2>0.6</mu2></ode></friction></surface></collision>
+      <visual name="wall_r_v"><pose>0.220 -0.56 0.54 0 0 0</pose><geometry><box><size>1.030 0.004 1.08</size></box></geometry><transparency>0.88</transparency><cast_shadows>false</cast_shadows><material><ambient>0.6 0.75 0.85 1</ambient><diffuse>0.6 0.75 0.85 1</diffuse><specular>0.05 0.05 0.05 1</specular></material></visual>
+      <collision name="wall_l_c"><pose>0.220 0.6 0.54 0 0 0</pose><geometry><box><size>1.030 0.004 1.08</size></box></geometry><surface><friction><ode><mu>0.6</mu><mu2>0.6</mu2></ode></friction></surface></collision>
+      <visual name="wall_l_v"><pose>0.220 0.6 0.54 0 0 0</pose><geometry><box><size>1.030 0.004 1.08</size></box></geometry><transparency>0.88</transparency><cast_shadows>false</cast_shadows><material><ambient>0.6 0.75 0.85 1</ambient><diffuse>0.6 0.75 0.85 1</diffuse><specular>0.05 0.05 0.05 1</specular></material></visual>
+      <collision name="wall_b_c"><pose>-0.31 0.020 0.54 0 0 0</pose><geometry><box><size>0.004 1.130 1.08</size></box></geometry><surface><friction><ode><mu>0.6</mu><mu2>0.6</mu2></ode></friction></surface></collision>
+      <visual name="wall_b_v"><pose>-0.31 0.020 0.54 0 0 0</pose><geometry><box><size>0.004 1.130 1.08</size></box></geometry><transparency>0.88</transparency><cast_shadows>false</cast_shadows><material><ambient>0.6 0.75 0.85 1</ambient><diffuse>0.6 0.75 0.85 1</diffuse><specular>0.05 0.05 0.05 1</specular></material></visual>
+  </link></model>
+
+  <!-- inner 0.18 x 0.18, wall height 0.08 above the table; slippery so cubes do not balance on each other -->
+  <model name="box"><static>true</static><pose>0.30 0.27 0 0 0 0</pose><link name="link">
+      <collision name="floor_c"><pose>0 0 0.001 0 0 0</pose><geometry><box><size>0.18 0.18 0.002</size></box></geometry><surface><friction><ode><mu>0.2</mu><mu2>0.2</mu2></ode></friction></surface></collision>
+      <visual name="floor_v"><pose>0 0 0.001 0 0 0</pose><geometry><box><size>0.18 0.18 0.002</size></box></geometry><material><ambient>0.5 0.36 0.24 1</ambient><diffuse>0.5 0.36 0.24 1</diffuse><specular>0.05 0.05 0.05 1</specular></material></visual>
+      <collision name="xp_c"><pose>0.0925 0 0.04 0 0 0</pose><geometry><box><size>0.005 0.19 0.08</size></box></geometry><surface><friction><ode><mu>0.2</mu><mu2>0.2</mu2></ode></friction></surface></collision>
+      <visual name="xp_v"><pose>0.0925 0 0.04 0 0 0</pose><geometry><box><size>0.005 0.19 0.08</size></box></geometry><material><ambient>0.36 0.24 0.15 1</ambient><diffuse>0.36 0.24 0.15 1</diffuse><specular>0.05 0.05 0.05 1</specular></material></visual>
+      <collision name="xn_c"><pose>-0.0925 0 0.04 0 0 0</pose><geometry><box><size>0.005 0.19 0.08</size></box></geometry><surface><friction><ode><mu>0.2</mu><mu2>0.2</mu2></ode></friction></surface></collision>
+      <visual name="xn_v"><pose>-0.0925 0 0.04 0 0 0</pose><geometry><box><size>0.005 0.19 0.08</size></box></geometry><material><ambient>0.36 0.24 0.15 1</ambient><diffuse>0.36 0.24 0.15 1</diffuse><specular>0.05 0.05 0.05 1</specular></material></visual>
+      <collision name="yp_c"><pose>0 0.0925 0.04 0 0 0</pose><geometry><box><size>0.18 0.005 0.08</size></box></geometry><surface><friction><ode><mu>0.2</mu><mu2>0.2</mu2></ode></friction></surface></collision>
+      <visual name="yp_v"><pose>0 0.0925 0.04 0 0 0</pose><geometry><box><size>0.18 0.005 0.08</size></box></geometry><material><ambient>0.36 0.24 0.15 1</ambient><diffuse>0.36 0.24 0.15 1</diffuse><specular>0.05 0.05 0.05 1</specular></material></visual>
+      <collision name="yn_c"><pose>0 -0.0925 0.04 0 0 0</pose><geometry><box><size>0.18 0.005 0.08</size></box></geometry><surface><friction><ode><mu>0.2</mu><mu2>0.2</mu2></ode></friction></surface></collision>
+      <visual name="yn_v"><pose>0 -0.0925 0.04 0 0 0</pose><geometry><box><size>0.18 0.005 0.08</size></box></geometry><material><ambient>0.36 0.24 0.15 1</ambient><diffuse>0.36 0.24 0.15 1</diffuse><specular>0.05 0.05 0.05 1</specular></material></visual>
+  </link>
+    <plugin filename="gz-sim-pose-publisher-system" name="gz::sim::systems::PosePublisher"><publish_model_pose>true</publish_model_pose><publish_link_pose>false</publish_link_pose><use_pose_vector_msg>true</use_pose_vector_msg><static_publisher>true</static_publisher><update_frequency>20</update_frequency><static_update_frequency>20</static_update_frequency></plugin>
+  </model>
+
+  <model name="cube_red"><pose>0.27 -0.18 0.02 0 0 0</pose><link name="link">
+      <inertial><mass>0.05</mass><inertia><ixx>1.333e-5</ixx><iyy>1.333e-5</iyy><izz>1.333e-5</izz></inertia></inertial>
+      <collision name="cube_c"><pose>0 0 0 0 0 0</pose><geometry><box><size>0.04 0.04 0.04</size></box></geometry><surface><friction><ode><mu>1.0</mu><mu2>1.0</mu2></ode></friction></surface></collision>
+      <visual name="cube_v"><pose>0 0 0 0 0 0</pose><geometry><box><size>0.04 0.04 0.04</size></box></geometry><material><ambient>0.85 0.08 0.08 1</ambient><diffuse>0.85 0.08 0.08 1</diffuse><specular>0.05 0.05 0.05 1</specular></material></visual>
+  </link>
+    <plugin filename="gz-sim-pose-publisher-system" name="gz::sim::systems::PosePublisher"><publish_model_pose>true</publish_model_pose><publish_link_pose>false</publish_link_pose><use_pose_vector_msg>true</use_pose_vector_msg><static_publisher>false</static_publisher><update_frequency>20</update_frequency><static_update_frequency>20</static_update_frequency></plugin>
+  </model>
+  <model name="cube_green"><pose>0.36 -0.1 0.02 0 0 0</pose><link name="link">
+      <inertial><mass>0.05</mass><inertia><ixx>1.333e-5</ixx><iyy>1.333e-5</iyy><izz>1.333e-5</izz></inertia></inertial>
+      <collision name="cube_c"><pose>0 0 0 0 0 0</pose><geometry><box><size>0.04 0.04 0.04</size></box></geometry><surface><friction><ode><mu>1.0</mu><mu2>1.0</mu2></ode></friction></surface></collision>
+      <visual name="cube_v"><pose>0 0 0 0 0 0</pose><geometry><box><size>0.04 0.04 0.04</size></box></geometry><material><ambient>0.08 0.6 0.15 1</ambient><diffuse>0.08 0.6 0.15 1</diffuse><specular>0.05 0.05 0.05 1</specular></material></visual>
+  </link>
+    <plugin filename="gz-sim-pose-publisher-system" name="gz::sim::systems::PosePublisher"><publish_model_pose>true</publish_model_pose><publish_link_pose>false</publish_link_pose><use_pose_vector_msg>true</use_pose_vector_msg><static_publisher>false</static_publisher><update_frequency>20</update_frequency><static_update_frequency>20</static_update_frequency></plugin>
+  </model>
+  <model name="cube_blue"><pose>0.27 -0.04 0.02 0 0 0</pose><link name="link">
+      <inertial><mass>0.05</mass><inertia><ixx>1.333e-5</ixx><iyy>1.333e-5</iyy><izz>1.333e-5</izz></inertia></inertial>
+      <collision name="cube_c"><pose>0 0 0 0 0 0</pose><geometry><box><size>0.04 0.04 0.04</size></box></geometry><surface><friction><ode><mu>1.0</mu><mu2>1.0</mu2></ode></friction></surface></collision>
+      <visual name="cube_v"><pose>0 0 0 0 0 0</pose><geometry><box><size>0.04 0.04 0.04</size></box></geometry><material><ambient>0.08 0.2 0.85 1</ambient><diffuse>0.08 0.2 0.85 1</diffuse><specular>0.05 0.05 0.05 1</specular></material></visual>
+  </link>
+    <plugin filename="gz-sim-pose-publisher-system" name="gz::sim::systems::PosePublisher"><publish_model_pose>true</publish_model_pose><publish_link_pose>false</publish_link_pose><use_pose_vector_msg>true</use_pose_vector_msg><static_publisher>false</static_publisher><update_frequency>20</update_frequency><static_update_frequency>20</static_update_frequency></plugin>
+  </model>
+  <model name="cube_yellow"><pose>0.35 0.04 0.02 0 0 0</pose><link name="link">
+      <inertial><mass>0.05</mass><inertia><ixx>1.333e-5</ixx><iyy>1.333e-5</iyy><izz>1.333e-5</izz></inertia></inertial>
+      <collision name="cube_c"><pose>0 0 0 0 0 0</pose><geometry><box><size>0.04 0.04 0.04</size></box></geometry><surface><friction><ode><mu>1.0</mu><mu2>1.0</mu2></ode></friction></surface></collision>
+      <visual name="cube_v"><pose>0 0 0 0 0 0</pose><geometry><box><size>0.04 0.04 0.04</size></box></geometry><material><ambient>0.95 0.8 0.05 1</ambient><diffuse>0.95 0.8 0.05 1</diffuse><specular>0.05 0.05 0.05 1</specular></material></visual>
+  </link>
+    <plugin filename="gz-sim-pose-publisher-system" name="gz::sim::systems::PosePublisher"><publish_model_pose>true</publish_model_pose><publish_link_pose>false</publish_link_pose><use_pose_vector_msg>true</use_pose_vector_msg><static_publisher>false</static_publisher><update_frequency>20</update_frequency><static_update_frequency>20</static_update_frequency></plugin>
+  </model>
+
+  <!-- image up = world +x, image right = world -y -->
+  <model name="overhead"><static>true</static><pose>0.32 0.03 1.0 0 1.570796 0</pose><link name="link">
+    <sensor name="overhead" type="camera"><topic>/overhead/image</topic><update_rate>5</update_rate><gz_frame_id>overhead_optical</gz_frame_id>
+      <camera><camera_info_topic>/overhead/camera_info</camera_info_topic><horizontal_fov>0.845708</horizontal_fov><image><width>960</width><height>720</height><format>R8G8B8</format></image><clip><near>0.02</near><far>5</far></clip></camera></sensor>
+  </link></model>
+  <!--scene_cam-->
+  <model name="scene_cam"><static>true</static><pose>0.95 -0.48 0.62 0 0.5125 2.5176</pose><link name="link">
+    <sensor name="scene_cam" type="camera"><topic>/scene_cam/image</topic><update_rate>10</update_rate><gz_frame_id>scene_cam_optical</gz_frame_id>
+      <camera><horizontal_fov>1.0</horizontal_fov><image><width>640</width><height>480</height><format>R8G8B8</format></image><clip><near>0.02</near><far>5</far></clip></camera></sensor>
+  </link></model>
+  <!--/scene_cam-->
+</world>
+</sdf>

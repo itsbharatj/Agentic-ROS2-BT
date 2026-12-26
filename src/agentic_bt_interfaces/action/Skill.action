@@ -1,0 +1,13 @@
+# All /skills/<name> servers. Unused goal fields are ignored by the skill.
+geometry_msgs/Pose target   # world frame; only yaw is used; point between the fingertips
+float64 value               # set_gripper: opening in metres, 0..0.09
+string recording            # replay: recording to play
+string record_as            # place_at: save the executed segment under this name ("" = do not record)
+---
+bool success
+string failure_code         # "" | no_plan | missed_grasp | dropped | place_failed | bad_start | no_recording | timeout | aborted
+string message
+float64 sim_duration
+float64 plan_wall_s
+float64 gripper_width
+---

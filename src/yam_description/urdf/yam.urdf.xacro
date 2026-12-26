@@ -1,0 +1,753 @@
+<?xml version="1.0"?>
+<robot name="yam" xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <!-- Arm: I2RT YAM v1. Gripper: I2RT linear_4310. See README.md for what was changed for simulation. -->
+  <!-- finger_force: newtons per finger. This limit is what makes the closing force-limited. -->
+  <xacro:property name="finger_force" value="20.0" />
+  <!-- home: joints 1-6 at start-up, same as the SRDF "home" state -->
+  <xacro:property name="home" value="${[0.0, 0.35, 0.5, -1.2, 0.0, 0.0]}" />
+  <material name="dark">
+    <color rgba="0.13 0.14 0.16 1" />
+  </material>
+  <material name="light">
+    <color rgba="0.72 0.74 0.77 1" />
+  </material>
+  <material name="pad">
+    <color rgba="0.2 0.2 0.22 1" />
+  </material>
+  <link name="world" />
+  <joint name="world_joint" type="fixed">
+    <parent link="world" />
+    <child link="base" />
+    <origin xyz="0 0 0" rpy="0 0 0" />
+  </joint>
+  <link name="base">
+    <inertial>
+      <mass value="0.873654" />
+      <origin xyz="-3.8391e-05 2.4007e-05 0.024768" rpy="0 1.5708 3.1416" />
+      <inertia ixx="0.00157059" ixy="-9.4753e-07" ixz="2.04071e-07" iyy="0.000678307" iyz="2.44292e-07" izz="0.00169404" />
+    </inertial>
+    <visual>
+      <origin xyz="0.037496 0.046401 0.1875" rpy="0 1.5708 3.1416" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/visual/base.stl" scale="1 1 1" />
+      </geometry>
+      <material name="dark" />
+    </visual>
+    <collision>
+      <origin xyz="0.037496 0.046401 0.1875" rpy="0 1.5708 3.1416" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/base_0.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="0.037496 0.046401 0.1875" rpy="0 1.5708 3.1416" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/base_1.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="0.037496 0.046401 0.1875" rpy="0 1.5708 3.1416" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/base_2.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="0.037496 0.046401 0.1875" rpy="0 1.5708 3.1416" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/base_3.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="0.037496 0.046401 0.1875" rpy="0 1.5708 3.1416" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/base_4.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="0.037496 0.046401 0.1875" rpy="0 1.5708 3.1416" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/base_5.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="0.037496 0.046401 0.1875" rpy="0 1.5708 3.1416" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/base_6.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="0.037496 0.046401 0.1875" rpy="0 1.5708 3.1416" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/base_7.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="0.037496 0.046401 0.1875" rpy="0 1.5708 3.1416" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/base_8.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="0.037496 0.046401 0.1875" rpy="0 1.5708 3.1416" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/base_9.stl" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="link1">
+    <inertial>
+      <mass value="0.101218" />
+      <origin xyz="-0.0233636 -0.00172503 -0.00727828" rpy="0 0 0" />
+      <inertia ixx="0.000114689" ixy="-4.62759e-06" ixz="-1.3427e-05" iyy="4.76603e-05" iyz="-2.58724e-06" izz="0.000125996" />
+    </inertial>
+    <visual>
+      <origin xyz="-0.119501 -0.0464 -0.0374968" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/visual/link1.stl" scale="1 1 1" />
+      </geometry>
+      <material name="dark" />
+    </visual>
+    <collision>
+      <origin xyz="-0.119501 -0.0464 -0.0374968" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/link1_0.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="-0.119501 -0.0464 -0.0374968" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/link1_1.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="-0.119501 -0.0464 -0.0374968" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/link1_2.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="-0.119501 -0.0464 -0.0374968" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/link1_3.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="-0.119501 -0.0464 -0.0374968" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/link1_4.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="-0.119501 -0.0464 -0.0374968" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/link1_5.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="-0.119501 -0.0464 -0.0374968" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/link1_6.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="-0.119501 -0.0464 -0.0374968" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/link1_7.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="-0.119501 -0.0464 -0.0374968" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/link1_8.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="-0.119501 -0.0464 -0.0374968" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/link1_9.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="-0.119501 -0.0464 -0.0374968" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/link1_10.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="-0.119501 -0.0464 -0.0374968" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/link1_11.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="-0.119501 -0.0464 -0.0374968" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/link1_12.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="-0.119501 -0.0464 -0.0374968" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/link1_13.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="-0.119501 -0.0464 -0.0374968" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/link1_14.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="-0.119501 -0.0464 -0.0374968" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/link1_15.stl" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="link2">
+    <inertial>
+      <mass value="1.46908" />
+      <origin xyz="0.000134495 -0.0331253 0.129165" rpy="0 0 0" />
+      <inertia ixx="0.0146686" ixy="-1.1067e-08" ixz="-4.33007e-07" iyy="0.014599" iyz="3.12564e-06" izz="0.000800089" />
+    </inertial>
+    <visual>
+      <origin xyz="-0.0740001 -0.08025 -0.0174977" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/visual/link2.stl" scale="1 1 1" />
+      </geometry>
+      <material name="light" />
+    </visual>
+    <collision>
+      <origin xyz="-0.0740001 -0.08025 -0.0174977" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/link2_0.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="-0.0740001 -0.08025 -0.0174977" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/link2_1.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="-0.0740001 -0.08025 -0.0174977" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/link2_2.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="-0.0740001 -0.08025 -0.0174977" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/link2_3.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="-0.0740001 -0.08025 -0.0174977" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/link2_4.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="-0.0740001 -0.08025 -0.0174977" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/link2_5.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="-0.0740001 -0.08025 -0.0174977" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/link2_6.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="-0.0740001 -0.08025 -0.0174977" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/link2_7.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="-0.0740001 -0.08025 -0.0174977" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/link2_8.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="-0.0740001 -0.08025 -0.0174977" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/link2_9.stl" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="link3">
+    <inertial>
+      <mass value="0.982553" />
+      <origin xyz="-0.0556042 -0.0340514 -0.135083" rpy="0 0 0" />
+      <inertia ixx="0.00758945" ixy="4.36076e-06" ixz="-0.00064069" iyy="0.00763097" iyz="-1.09984e-05" izz="0.000937606" />
+    </inertial>
+    <visual>
+      <origin xyz="-0.0740003 -0.0813 -0.281499" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/visual/link3.stl" scale="1 1 1" />
+      </geometry>
+      <material name="light" />
+    </visual>
+    <collision>
+      <origin xyz="-0.0740003 -0.0813 -0.281499" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/link3_0.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="-0.0740003 -0.0813 -0.281499" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/link3_1.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="-0.0740003 -0.0813 -0.281499" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/link3_2.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="-0.0740003 -0.0813 -0.281499" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/link3_3.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="-0.0740003 -0.0813 -0.281499" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/link3_4.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="-0.0740003 -0.0813 -0.281499" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/link3_5.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="-0.0740003 -0.0813 -0.281499" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/link3_6.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="-0.0740003 -0.0813 -0.281499" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/link3_7.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="-0.0740003 -0.0813 -0.281499" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/link3_8.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="-0.0740003 -0.0813 -0.281499" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/link3_9.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="-0.0740003 -0.0813 -0.281499" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/link3_10.stl" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="link4">
+    <inertial>
+      <mass value="0.462165" />
+      <origin xyz="-0.0550959 0.032726 -0.0575534" rpy="0 0 0" />
+      <inertia ixx="0.000473594" ixy="3.00819e-05" ixz="-0.000238801" iyy="0.000764022" iyz="2.9261e-05" izz="0.000604492" />
+    </inertial>
+    <visual>
+      <origin xyz="-0.0140003 -0.0125 -0.0364989" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/visual/link4.stl" scale="1 1 1" />
+      </geometry>
+      <material name="dark" />
+    </visual>
+    <collision>
+      <origin xyz="-0.0140003 -0.0125 -0.0364989" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/link4_0.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="-0.0140003 -0.0125 -0.0364989" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/link4_1.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="-0.0140003 -0.0125 -0.0364989" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/link4_2.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="-0.0140003 -0.0125 -0.0364989" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/link4_3.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="-0.0140003 -0.0125 -0.0364989" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/link4_4.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="-0.0140003 -0.0125 -0.0364989" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/link4_5.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="-0.0140003 -0.0125 -0.0364989" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/link4_6.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="-0.0140003 -0.0125 -0.0364989" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/link4_7.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="-0.0140003 -0.0125 -0.0364989" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/link4_8.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="-0.0140003 -0.0125 -0.0364989" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/link4_9.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="-0.0140003 -0.0125 -0.0364989" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/link4_10.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="-0.0140003 -0.0125 -0.0364989" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/link4_11.stl" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="link5">
+    <inertial>
+      <mass value="0.403307" />
+      <origin xyz="0.0375847 -3.55003e-05 -0.000825911" rpy="0 0 0" />
+      <inertia ixx="0.000184284" ixy="2.10549e-07" ixz="1.29173e-05" iyy="0.000219791" iyz="-3.49657e-07" izz="0.000181053" />
+    </inertial>
+    <visual>
+      <origin xyz="0.0265 -0.0463995 0.0375" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/visual/link5.stl" scale="1 1 1" />
+      </geometry>
+      <material name="dark" />
+    </visual>
+    <collision>
+      <origin xyz="0.0265 -0.0463995 0.0375" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/link5_0.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="0.0265 -0.0463995 0.0375" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/link5_1.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="0.0265 -0.0463995 0.0375" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/link5_2.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="0.0265 -0.0463995 0.0375" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/link5_3.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="0.0265 -0.0463995 0.0375" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/link5_4.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="0.0265 -0.0463995 0.0375" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/link5_5.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="0.0265 -0.0463995 0.0375" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/link5_6.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="0.0265 -0.0463995 0.0375" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/link5_7.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="0.0265 -0.0463995 0.0375" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/link5_8.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="0.0265 -0.0463995 0.0375" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/link5_9.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="0.0265 -0.0463995 0.0375" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/link5_10.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="0.0265 -0.0463995 0.0375" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/link5_11.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="0.0265 -0.0463995 0.0375" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/link5_12.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="0.0265 -0.0463995 0.0375" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/link5_13.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="0.0265 -0.0463995 0.0375" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/link5_14.stl" />
+      </geometry>
+    </collision>
+    <collision>
+      <origin xyz="0.0265 -0.0463995 0.0375" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/collision/link5_15.stl" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="joint1" type="revolute">
+    <origin xyz="0 0 0.068" rpy="0 1.5708 3.1416" />
+    <axis xyz="-1 0 0" />
+    <parent link="base" />
+    <child link="link1" />
+    <limit effort="28" velocity="4.503" lower="-2.61799" upper="3.14159" />
+    <dynamics damping="0.0316" friction="0.673" />
+  </joint>
+  <joint name="joint2" type="revolute">
+    <origin xyz="-0.0455 -0.0339 -0.02" rpy="0 0 -3.14159" />
+    <axis xyz="0 1 0" />
+    <parent link="link1" />
+    <child link="link2" />
+    <limit effort="28" velocity="4.503" lower="0" upper="3.66519" />
+    <dynamics damping="0.0316" friction="0.673" />
+  </joint>
+  <joint name="joint3" type="revolute">
+    <origin xyz="0 -0.0688 0.264" rpy="0 0 -3.14159" />
+    <axis xyz="0 1 0" />
+    <parent link="link2" />
+    <child link="link3" />
+    <limit effort="28" velocity="4.503" lower="0" upper="3.14159" />
+    <dynamics damping="0.0316" friction="0.673" />
+  </joint>
+  <joint name="joint4" type="revolute">
+    <origin xyz="-0.0600003 -0.0688 -0.244999" rpy="0 0 0" />
+    <axis xyz="0 1 0" />
+    <parent link="link3" />
+    <child link="link4" />
+    <limit effort="7" velocity="18.01" lower="-1.69297" upper="1.5708" />
+    <dynamics damping="0.00308" friction="0.0657" />
+  </joint>
+  <joint name="joint5" type="revolute">
+    <origin xyz="-0.0405003 0.0338995 -0.0739989" rpy="0 0 0" />
+    <axis xyz="1 0 0" />
+    <parent link="link4" />
+    <child link="link5" />
+    <limit effort="7" velocity="18.01" lower="-1.5708" upper="1.5708" />
+    <dynamics damping="0.00308" friction="0.0657" />
+  </joint>
+  <joint name="joint6" type="revolute">
+    <origin xyz="0.0404996 0 -0.0356" rpy="3.1415926535897927 0 1.5707963267949736" />
+    <axis xyz="0 0 1" />
+    <parent link="link5" />
+    <child link="gripper" />
+    <limit effort="7" velocity="18.01" lower="-2.0944" upper="2.0944" />
+    <dynamics damping="0.00308" friction="0.0657" />
+  </joint>
+  <link name="gripper">
+    <inertial>
+      <origin xyz="0.000249371 -3.57066e-05 0.0293133" rpy="0 0 0" />
+      <mass value="0.553219" />
+      <inertia ixx="0.000324942066" ixy="5.44942466e-07" ixz="4.83956503e-06" iyy="0.000409668108" iyz="-7.91271675e-07" izz="0.000369248826" />
+    </inertial>
+    <visual>
+      <origin xyz="-0.0463995 -0.014 -0.0731" rpy="3.14159265 0 1.57079633" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/visual/gripper.stl" />
+      </geometry>
+      <material name="light" />
+    </visual>
+    <collision name="body">
+      <origin xyz="0.000000 0.000000 0.017250" rpy="0.000000 -0.000000 0.000000" />
+      <geometry>
+        <box size="0.0570 0.0570 0.0555" />
+      </geometry>
+    </collision>
+    <collision name="rail">
+      <origin xyz="0.000000 0.000000 0.054250" rpy="0.000000 -0.000000 0.000000" />
+      <geometry>
+        <box size="0.1020 0.0650 0.0185" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="tip_left">
+    <inertial>
+      <origin xyz="-0.0224716 0.0143408 -0.0426253" rpy="0 0 0" />
+      <mass value="0.0710042" />
+      <inertia ixx="4.82351234e-05" ixy="1.03366002e-05" ixz="-1.13904017e-05" iyy="5.19530369e-05" iyz="1.10487004e-05" izz="5.06981397e-05" />
+    </inertial>
+    <visual>
+      <origin xyz="0.129783 0.00999321 -0.0914614" rpy="1.57080033 0 1.57080033" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/visual/tip_left.stl" />
+      </geometry>
+      <material name="pad" />
+    </visual>
+    <collision name="tip_left_carriage">
+      <origin xyz="-0.015117 0.023898 -0.057662" rpy="0.000004 -1.570792 0.000000" />
+      <geometry>
+        <box size="0.0212 0.0680 0.0376" />
+      </geometry>
+    </collision>
+    <collision name="tip_left_jaw">
+      <origin xyz="-0.052617 0.023898 -0.057162" rpy="0.000004 -1.570792 0.000000" />
+      <geometry>
+        <box size="0.0122 0.0400 0.0374" />
+      </geometry>
+    </collision>
+    <collision name="tip_left_pad">
+      <origin xyz="-0.062017 0.023898 -0.048062" rpy="0.000004 -1.570792 0.000000" />
+      <geometry>
+        <box size="0.0060 0.0260 0.0562" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="tip_right">
+    <inertial>
+      <origin xyz="-0.0143408 -0.0224716 -0.0426253" rpy="0 0 0" />
+      <mass value="0.0710042" />
+      <inertia ixx="5.19530429e-05" ixy="-1.03366033e-05" ixz="-1.10486927e-05" iyy="4.82351079e-05" iyz="-1.13904043e-05" izz="5.06981492e-05" />
+    </inertial>
+    <visual>
+      <origin xyz="-0.0379932 0.129783 0.00133753" rpy="-1.57080057 0 0" />
+      <geometry>
+        <mesh filename="package://yam_description/meshes/visual/tip_right.stl" />
+      </geometry>
+      <material name="pad" />
+    </visual>
+    <collision name="tip_right_carriage">
+      <origin xyz="-0.023898 -0.015117 -0.057662" rpy="1.570796 1.570792 0.000000" />
+      <geometry>
+        <box size="0.0212 0.0680 0.0376" />
+      </geometry>
+    </collision>
+    <collision name="tip_right_jaw">
+      <origin xyz="-0.023898 -0.052617 -0.057162" rpy="1.570796 1.570792 0.000000" />
+      <geometry>
+        <box size="0.0122 0.0400 0.0374" />
+      </geometry>
+    </collision>
+    <collision name="tip_right_pad">
+      <origin xyz="-0.023898 -0.062017 -0.048062" rpy="1.570796 1.570792 0.000000" />
+      <geometry>
+        <box size="0.0060 0.0260 0.0562" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="joint7" type="prismatic">
+    <origin xyz="0.0450619 -0.0238981 0.0566829" rpy="-1.57079833 1.57079233 -1.57079433" />
+    <parent link="gripper" />
+    <child link="tip_left" />
+    <axis xyz="0 0 -1" />
+    <limit effort="${finger_force}" velocity="0.13" lower="0" upper="0.0475" />
+    <dynamics damping="5" friction="0" />
+  </joint>
+  <joint name="joint8" type="prismatic">
+    <origin xyz="-0.0450619 0.0238981 0.0566829" rpy="-1.57079208 0 1.57079633" />
+    <parent link="gripper" />
+    <child link="tip_right" />
+    <axis xyz="0 0 -1" />
+    <limit effort="${finger_force}" velocity="0.13" lower="0" upper="0.0475" />
+    <dynamics damping="5" friction="0" />
+  </joint>
+  <link name="tcp" />
+  <joint name="tcp_joint" type="fixed">
+    <parent link="gripper" />
+    <child link="tcp" />
+    <origin xyz="0 0 0.1347" rpy="0 0 0" />
+  </joint>
+  <xacro:macro name="pad_friction" params="link">
+    <gazebo reference="${link}">
+      <mu1>1.2</mu1>
+      <mu2>1.2</mu2>
+    </gazebo>
+  </xacro:macro>
+  <xacro:pad_friction link="tip_left" />
+  <xacro:pad_friction link="tip_right" />
+  <xacro:macro name="joint_if" params="name initial">
+    <joint name="${name}">
+      <command_interface name="position" />
+      <state_interface name="position">
+        <param name="initial_value">${initial}</param>
+      </state_interface>
+      <state_interface name="velocity" />
+      <state_interface name="effort" />
+    </joint>
+  </xacro:macro>
+  <ros2_control name="yam_gz" type="system">
+    <hardware>
+      <plugin>gz_ros2_control/GazeboSimSystem</plugin>
+    </hardware>
+    <xacro:joint_if name="joint1" initial="${home[0]}" />
+    <xacro:joint_if name="joint2" initial="${home[1]}" />
+    <xacro:joint_if name="joint3" initial="${home[2]}" />
+    <xacro:joint_if name="joint4" initial="${home[3]}" />
+    <xacro:joint_if name="joint5" initial="${home[4]}" />
+    <xacro:joint_if name="joint6" initial="${home[5]}" />
+    <xacro:joint_if name="joint7" initial="0.0375" />
+    <xacro:joint_if name="joint8" initial="0.0375" />
+  </ros2_control>
+  <gazebo>
+    <plugin filename="gz_ros2_control-system" name="gz_ros2_control::GazeboSimROS2ControlPlugin">
+      <parameters>$(find yam_description)/config/ros2_controllers.yaml</parameters>
+    </plugin>
+  </gazebo>
+</robot>

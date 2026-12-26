@@ -1,0 +1,10 @@
+build/
+install/
+log/
+__pycache__/
+*.pyc
+runs/
+.pytest_cache/
+.deps/
+node_modules/
+.env*

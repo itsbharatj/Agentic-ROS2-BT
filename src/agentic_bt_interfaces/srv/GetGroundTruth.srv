@@ -1,0 +1,3 @@
+---
+# {"cubes":{name:[x,y,z]},"box":[x,y,yaw],"in_box":[names]}  (scorer only)
+string state_json

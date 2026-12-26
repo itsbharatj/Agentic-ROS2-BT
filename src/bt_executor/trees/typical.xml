@@ -1,0 +1,32 @@
+<root BTCPP_format="4">
+  <!-- The typical tree from docs/CONTRACT.md: one try per cube, no in-tree retries. -->
+  <BehaviorTree ID="Typical">
+    <RetryUntilSuccessful num_attempts="-1">
+      <Sequence>
+        <Home/>
+        <LocateObjects box_pose="{box_pose}"/>
+        <Fallback>
+          <Inverter><HasNextCube/></Inverter>
+          <KeepRunningUntilFailure>
+            <Sequence>
+              <NextCube cube="{cube}" pose="{cube_pose}"/>
+              <Fallback>
+                <Sequence>
+                  <Approach target="{cube_pose}"/>
+                  <Grasp target="{cube_pose}"/>
+                  <Carry/>
+                  <Fallback>
+                    <ReplaySegment recording="drop"/>
+                    <PlaceAt target="{box_pose}" record_as="drop"/>
+                  </Fallback>
+                  <MarkDone cube="{cube}"/>
+                </Sequence>
+                <RecordFailure cube="{cube}"/>
+              </Fallback>
+            </Sequence>
+          </KeepRunningUntilFailure>
+        </Fallback>
+      </Sequence>
+    </RetryUntilSuccessful>
+  </BehaviorTree>
+</root>

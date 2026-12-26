@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.16)
+project(yam_description NONE)
+find_package(ament_cmake REQUIRED)
+install(DIRECTORY urdf config meshes DESTINATION share/${PROJECT_NAME})
+install(FILES LICENSE DESTINATION share/${PROJECT_NAME})
+ament_package()

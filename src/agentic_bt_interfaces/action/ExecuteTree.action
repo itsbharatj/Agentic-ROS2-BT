@@ -1,0 +1,9 @@
+string tree_xml
+string context_json         # JSON object, "" = defaults (e.g. {"max_looks": 4})
+---
+bool success
+string failure_code
+string events_json          # JSON array of the /bt/events entries of this run
+---
+string node
+string status
