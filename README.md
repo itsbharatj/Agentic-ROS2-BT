@@ -21,7 +21,7 @@ Work in progress. **There are no comparison results yet.**
 | Behavior tree executor | Done; 51 tests pass against mock skills |
 | Policies, experiment runner, report | Done; 33 tests pass with a fake VLM |
 | Simulated YAM cell and skills | In progress; grasping and cube slip are being worked on |
-| Web console | In progress |
+| Web console | Done; 56 tests pass on fake runs |
 | Policy comparison on the simulated arm | Not started |
 | LIBERO basket tasks | Planned, after the YAM comparison |
 
@@ -54,6 +54,7 @@ Policies never see simulator ground truth; only scene reset and scoring do. Gras
 | `yam_skills` | The arm's skills as ROS 2 actions |
 | `bt_executor` | BehaviorTree.CPP runner and validator |
 | `agentic_policy` | VLM client, both policies, experiment runner, report ([details](src/agentic_policy/README.md)) |
+| `agentic_web` | Web console, JSON API and log CLI ([details](src/agentic_web/README.md)) |
 
 `docs/CONTRACT.md` defines every interface, frame and unit.
 
@@ -100,6 +101,21 @@ Each `experiment` call runs one episode. Repeat it until none are left (`--list`
 ros2 run agentic_policy report runs/exp1
 ```
 
+### See the logs
+
+```bash
+agentic-web serve --runs-dir runs                         # http://127.0.0.1:8765
+```
+```bash
+agentic-web export --run-dir runs/exp1 --out exp1.html    # one self-contained file
+```
+```bash
+agentic-logs --runs-dir runs failures                     # for agents and terminals; add --json
+```
+
+The console is read-only and cannot move the robot. It has no login, so keep it on the default local address: anyone who
+can reach it can read every prompt and image. Agents can start at `/llms.txt`.
+
 Real VLM calls count against the plan of the logged-in Claude account. Each process stops at 150 calls by default.
 
 ## Test
@@ -111,6 +127,9 @@ python -m pytest src/bt_executor/test
 ```
 ```bash
 python -m pytest src/agentic_policy/test
+```
+```bash
+python -m pytest src/agentic_web/test
 ```
 
 ## Reading the results

@@ -1,0 +1,6 @@
+#!/usr/bin/env python3
+import sys
+
+from agentic_web.web import main
+
+sys.exit(main())
