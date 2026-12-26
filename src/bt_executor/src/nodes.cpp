@@ -37,7 +37,7 @@ public:
   : StatefulActionNode(name, cfg), rt_(rt), skill_(std::move(skill)), runner_(rt) {}
 
 protected:
-  virtual Skill::Goal goal() {return {};}
+  virtual Skill::Goal goal() {return Skill::Goal();}
   // Non-empty: fail with this code without moving.
   virtual string refuse() {return "";}
 
@@ -51,11 +51,11 @@ protected:
     runner_.start("place_at", poseGoal(p));
     auto_step_ = "PlaceAt";
     auto_name_ = "auto_put_back";
-    autoEvent("IDLE", "RUNNING", {});
+    autoEvent("IDLE", "RUNNING");
     return true;
   }
 
-  void autoEvent(const char * from, const char * to, json extra)
+  void autoEvent(const char * from, const char * to, const json & extra = json::object())
   {
     json e{{"node", auto_step_}, {"name", auto_name_}, {"from", from}, {"to", to}, {"auto", true}};
     e.update(extra);
@@ -114,7 +114,7 @@ protected:
 
   void onHalted() override
   {
-    if (!auto_step_.empty()) autoEvent("RUNNING", "IDLE", {});
+    if (!auto_step_.empty()) autoEvent("RUNNING", "IDLE");
     auto_step_.clear();
     details = {{"halted", true}};
     runner_.halt();
@@ -271,8 +271,8 @@ private:
         home_sent_ = true;
         auto_step_ = "Home";
         auto_name_ = "auto_home";
-        autoEvent("IDLE", "RUNNING", {});
-        runner_.start("home", {});
+        autoEvent("IDLE", "RUNNING");
+        runner_.start("home", Skill::Goal());
         return NodeStatus::RUNNING;
       }
       rt_.cube.clear();

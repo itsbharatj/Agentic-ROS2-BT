@@ -298,7 +298,7 @@ private:
   {
     string why;
     try {
-      port.parseString(v);
+      (void)port.parseString(v);
       if ((p == "num_attempts" || p == "num_cycles") && std::stoi(v) != -1 && std::stoi(v) < 1) {
         why = "must be -1 or at least 1";
       }

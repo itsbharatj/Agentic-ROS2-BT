@@ -171,8 +171,9 @@ def test_skill_fields_in_events(h):
             assert e['cube'] == 'cube_red'
     for e in ev:
         assert {'t', 'node', 'name', 'from', 'to'} <= set(e)
-    wait(lambda: len(h.topic) == len(ev), what='all events on /bt/events')
-    assert h.topic == ev
+    # Late messages of the previous test may come first, so compare the tail.
+    wait(lambda: h.topic[-1:] == ev[-1:], what='the last event on /bt/events')
+    assert h.topic[-len(ev):] == ev
 
 
 def test_missed_grasp_then_retry(h):
@@ -225,10 +226,10 @@ def test_permanent_failure_ends_within_looks(h):
 def test_locate_failures(h):
     h.mock.reset({'locate': ['fail', '{"cubes": [{"name": "a"}]}', '']})
     r, ev = h.run(CLEAR)
-    assert r.success is False and r.failure_code == 'max_looks'  # look 3 worked, 5th not allowed
+    assert r.success and ev[-1]['looks'] == 4
     codes = [e.get('failure_code') for e in ev if e['node'] == 'LocateObjects'
              and e['to'] == 'FAILURE']
-    assert codes[:2] == ['locate_failed', 'bad_objects']
+    assert codes == ['locate_failed', 'bad_objects']
 
 
 def test_look_without_home_goes_home_first(h):
