@@ -19,5 +19,6 @@ setup(
     entry_points={'console_scripts': [
         'agentic-web = agentic_web.web:main',
         'agentic-logs = agentic_web.cli:main',
+        'bt_video = agentic_web.bt_video:main',
     ]},
 )

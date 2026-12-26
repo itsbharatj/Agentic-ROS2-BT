@@ -28,3 +28,11 @@ for the live tree events and cameras; without it the rest works from the files.
 **Tests.** `python -m pytest src/agentic_web/test`. `test/make_fake_run.py DIR` writes a FAKE run (test VLM, toy world, invented
 times) to try the console on. `node test/screens.js URL OUT_DIR EPISODE_BT EPISODE_ONLY` takes screenshots with Playwright and
 checks for script errors, external requests and pages that are too wide.
+
+## Video with the live tree
+```
+ros2 run agentic_web bt_video runs/exp1 s00_A_vlm_bt out.mp4
+```
+Puts the state of every tree node beside the recorded camera view, for a vlm_bt episode that was run with `--video`. It is made
+from the logs, without simulating again. Needs ffmpeg and the DejaVu fonts. Many red nodes are normal: a Fallback expects its
+first child to fail sometimes, and a loop ends when its condition fails.
