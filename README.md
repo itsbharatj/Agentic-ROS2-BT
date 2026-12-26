@@ -1,0 +1,124 @@
+# Agentic ROS 2 BT
+
+A VLM plans, a behavior tree executes, and anything that never changes is recorded once and replayed.
+
+A single [I2RT YAM](https://github.com/i2rt-robotics/i2rt) arm in a simulated enclosure moves four cubes from a table
+into a box. The project compares two ways of doing it:
+
+| | `vlm_only` | `vlm_bt` |
+|---|---|---|
+| Decisions | The VLM chooses every move | The VLM writes a behavior tree once per environment |
+| Pick | VLM, step by step | VLM finds the cubes, skills do the grasp |
+| Drop | VLM, step by step | Planned and recorded the first time, then replayed |
+| Box moved | Nothing special | Detected; the drop is recorded again |
+
+## Status
+
+Work in progress. **There are no comparison results yet.**
+
+| Part | State |
+|---|---|
+| Behavior tree executor | Done; 51 tests pass against mock skills |
+| Policies, experiment runner, report | Done; 33 tests pass with a fake VLM |
+| Simulated YAM cell and skills | In progress; grasping and cube slip are being worked on |
+| Web console | In progress |
+| Policy comparison on the simulated arm | Not started |
+| LIBERO basket tasks | Planned, after the YAM comparison |
+
+## How it works
+
+```
+overhead camera ──> VLM ──> behavior tree XML ──> validator ──> bt_executor
+                     │  (first run in a new environment)            │
+                     └── cube and box positions, every look ───────>│
+                                                                    v
+                                skills: home, approach, grasp, carry, place_at, replay
+                                                                    │
+                                                 MoveIt 2 ──> ros2_control ──> Gazebo
+```
+
+1. **First run:** the VLM sees the scene, says which segments are fixed and which vary, and writes the tree.
+   The first drop is planned and recorded.
+2. **Later runs:** the stored tree is reused. The VLM only finds the cubes, and the drop is replayed.
+3. **New environment:** if the box has moved, a new tree is written and the drop is recorded again.
+
+Policies never see simulator ground truth; only scene reset and scoring do. Grasps hold by friction, with no attaching tricks.
+
+## Packages
+
+| Package | Content |
+|---|---|
+| `agentic_bt_interfaces` | Actions and services shared by all parts |
+| `yam_description` | Robot model, meshes, MoveIt configuration |
+| `yam_sim` | Gazebo world, cameras, scene reset, ground truth |
+| `yam_skills` | The arm's skills as ROS 2 actions |
+| `bt_executor` | BehaviorTree.CPP runner and validator |
+| `agentic_policy` | VLM client, both policies, experiment runner, report ([details](src/agentic_policy/README.md)) |
+
+`docs/CONTRACT.md` defines every interface, frame and unit.
+
+## Setup
+
+Developed on Ubuntu 24.04 without a GPU, with ROS 2 Jazzy from RoboStack in a conda environment. These steps have not
+been tried on a second machine yet. You also need `Xvfb` for camera rendering, and a logged-in
+[Claude Code](https://code.claude.com/docs) CLI for real VLM calls.
+
+```bash
+micromamba create -n yam --override-channels \
+  -c https://conda.anaconda.org/robostack-jazzy -c https://conda.anaconda.org/conda-forge \
+  ros-jazzy-ros-base ros-jazzy-moveit ros-jazzy-moveit-py ros-jazzy-ros-gz ros-jazzy-gz-ros2-control \
+  ros-jazzy-behaviortree-cpp ros-jazzy-ros2-controllers ros-jazzy-pick-ik ros-jazzy-rosbag2-storage-mcap \
+  ros-jazzy-xacro colcon-common-extensions compilers cmake ninja pkg-config pytest opencv pillow pydantic matplotlib-base
+```
+
+`scripts/env.sh` expects micromamba at `/root/micromamba`. Set `MAMBA_ROOT_PREFIX` and `MICROMAMBA` if yours is elsewhere.
+
+```bash
+export MICROMAMBA=$(which micromamba)
+bash src/yam_sim/scripts/install_abseil_compat.sh   # older library needed by gz_ros2_control
+source scripts/env.sh
+colcon build && source install/setup.bash
+```
+
+## Run
+
+In three terminals, each after `source scripts/env.sh`:
+
+```bash
+ros2 launch yam_sim cell.launch.py recordings_dir:=$PWD/recordings
+```
+```bash
+ros2 launch bt_executor bt_executor.launch.py
+```
+```bash
+ros2 run agentic_policy experiment --run-dir runs/exp1 --recordings-dir $PWD/recordings --seed 1 --video
+```
+
+Each `experiment` call runs one episode. Repeat it until none are left (`--list` shows them), then:
+
+```bash
+ros2 run agentic_policy report runs/exp1
+```
+
+Real VLM calls count against the plan of the logged-in Claude account. Each process stops at 150 calls by default.
+
+## Test
+
+No simulator or VLM needed:
+
+```bash
+python -m pytest src/bt_executor/test
+```
+```bash
+python -m pytest src/agentic_policy/test
+```
+
+## Reading the results
+
+`vlm_bt` uses skills with built-in checks, while `vlm_only` uses basic moves and judges success itself. The comparison
+therefore measures the whole approach, not only the use of a tree. The tree planner's prompt is also strongly guided;
+see the [policy README](src/agentic_policy/README.md) for exactly what the VLM is told.
+
+## Third-party material
+
+The YAM model and meshes come from I2RT Robotics under the MIT License, included in `src/yam_description/LICENSE`.
