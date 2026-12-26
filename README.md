@@ -12,18 +12,36 @@ into a box. The project compares two ways of doing it:
 | Drop | VLM, step by step | Planned and recorded the first time, then replayed |
 | Box moved | Nothing special | Detected; the drop is recorded again |
 
-## Status
+## Results
 
-Work in progress. **There are no comparison results yet.**
+Round 1, simulated YAM arm, 7 scenes, each run once by both policies with Claude Opus 5.6:
+
+| | `vlm_bt` | `vlm_only` |
+|---|---|---|
+| Cubes boxed | 27 of 28 | **28 of 28** |
+| Scenes fully cleared | 6 of 7 | **7 of 7** |
+| Mean time per scene | **51 s** | 127 s |
+| Mean VLM calls per scene | **3.0** | 26.1 |
+
+![Time per scene](docs/results/round1/time.png)
+
+- **The time saved is VLM thinking time.** The arm itself moved slightly longer with `vlm_bt` (24.7 s against 20.8 s).
+- **Replaying the drop did not make the drop faster:** 2.0 s replayed, 2.0 s planned. Motion planning is already quick here.
+  The gain comes from not asking the VLM about each move.
+- **The one failure was in this project's code, not in the VLM's tree.** The grip direction ignored the box, so a finger
+  hit its wall, and every retry used the same grip. This was fixed after round 1; round 1 is reported unchanged.
+- The sample is small, so read the numbers as a first measurement. [Full tables](docs/results/round1/report.md).
+
+## Status
 
 | Part | State |
 |---|---|
 | Behavior tree executor | Done; 54 tests pass against mock skills |
-| Policies, experiment runner, report | Done; 37 tests pass with a fake VLM |
+| Policies, experiment runner, report | Done; 39 tests pass with a fake VLM |
 | Simulated YAM cell and skills | Done; scripted run with known cube poses boxed 40 of 40 cubes over 10 scenes |
 | Web console | Done; 61 tests pass on fake runs |
-| Policy comparison on the simulated arm | Running |
-| LIBERO basket tasks | Planned, after the YAM comparison |
+| Round 2, new scenes after the grip fix | Running |
+| LIBERO basket tasks | In progress |
 
 ## How it works
 

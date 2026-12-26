@@ -11,19 +11,31 @@ from .vlm import VLMError, VLMUnavailable
 
 # Fingers slide along the axis perpendicular to yaw. Their pads sit this far from the grasp point when open.
 FINGER_OFFSET = 0.0475  # half of the 0.075 opening plus half a finger
-CLEAR = 0.06
+CLEAR = 0.06            # wanted distance from a finger to the centre of a neighbouring cube
+BOX_CLEAR = 0.03        # wanted distance from a finger to the outside of the box
+BOX_OUTER = 0.095       # half width of the box with its walls
+SAME_PLACE = 0.015      # a cube seen again within this distance was not moved
 
 
-def choose_yaw(cube, others):
-    """A cube can be gripped across either pair of faces. Turn 90 degrees only if a finger would hit a neighbour."""
+def choose_yaw(cube, others, box=None, other_axis=False):
+    """A cube can be gripped across either pair of faces. Turn 90 degrees only if a finger would come too close to a
+    neighbour or to the box, or if other_axis asks for it because the first choice has already failed."""
 
-    def clearance(yaw):
+    def margin(yaw):
         a = yaw + math.pi / 2
         tips = [(cube['x'] + s * FINGER_OFFSET * math.cos(a), cube['y'] + s * FINGER_OFFSET * math.sin(a)) for s in (1, -1)]
-        return min((math.dist(t, (o['x'], o['y'])) for t in tips for o in others), default=1.0)
+        m = [math.dist(t, (o['x'], o['y'])) - CLEAR for t in tips for o in others]
+        if box:
+            c, s = math.cos(box.get('yaw', 0.0)), math.sin(box.get('yaw', 0.0))
+            for t in tips:
+                dx, dy = t[0] - box['x'], t[1] - box['y']
+                u, v = abs(c * dx + s * dy) - BOX_OUTER, abs(-s * dx + c * dy) - BOX_OUTER
+                m.append((math.hypot(max(u, 0), max(v, 0)) if max(u, v) > 0 else max(u, v)) - BOX_CLEAR)
+        return min(m, default=1.0)
     y0 = cube['yaw']
     y1 = y0 + math.pi / 2 if y0 < 0 else y0 - math.pi / 2
-    return y0 if clearance(y0) >= CLEAR or clearance(y0) >= clearance(y1) else y1
+    first, second = (y0, y1) if margin(y0) >= 0 or margin(y0) >= margin(y1) else (y1, y0)
+    return second if other_axis else first
 
 
 class LocateService:
@@ -33,6 +45,7 @@ class LocateService:
         self.io, self.vlm, self.library, self.max_looks = io, vlm, library, max_looks
         self.primed, self.looks, self.log, self.vlm_error = None, 0, [], ''
         self.unavailable = None
+        self.offered = {}  # cube -> [x, y, times offered there]; still there means the pick failed
         self.lock = threading.Lock()
 
     def look(self):
@@ -66,7 +79,13 @@ class LocateService:
                 if why:
                     found['invalidated'] = why
                     self.library.moved_mid_run(sig)
-            cubes = [dict(c, yaw=choose_yaw(c, [o for o in found['cubes'] if o is not c])) for c in found['cubes']]
+            cubes = []
+            for c in found['cubes']:
+                x, y, n = self.offered.get(c['name'], (c['x'], c['y'], 0))
+                n = n if math.dist((x, y), (c['x'], c['y'])) < SAME_PLACE else 0
+                self.offered[c['name']] = (c['x'], c['y'], n + 1)
+                yaw = choose_yaw(c, [o for o in found['cubes'] if o is not c], found['box'], other_axis=n % 2 == 1)
+                cubes.append(dict(c, yaw=yaw))
             return True, dict(cubes=cubes, box=found['box'], in_box=found['in_box'])
 
 

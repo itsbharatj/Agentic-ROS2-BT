@@ -34,7 +34,8 @@ Read this before comparing the policies.
 - The tree must pass `/bt/validate` and a check that it does what the plan says. Errors go back to the VLM, 3 tries in all.
   Then the episode fails; there is no fallback tree.
 - **vlm_bt perception.** One call per look gives 4 corner pixels for each cube top and for the box rim. Code projects them
-  (cube-top plane 0.04 m, rim plane 0.08 m) and turns the grasp by 90 degrees if a finger would land on a neighbouring cube.
+  (cube-top plane 0.04 m, rim plane 0.08 m) and turns the grasp by 90 degrees if a finger would land on a neighbouring cube or against the box, or if
+  the cube is still there after a try.
   The look that recognises the environment also answers the tree's first LocateObjects, so it is paid for once.
 - **vlm_only.** One action per call from image, arm state, full history and its own notes. It gets the same projection,
   the cube, finger and box dimensions, safe heights and a written example cycle. It picks the grasp edge itself.

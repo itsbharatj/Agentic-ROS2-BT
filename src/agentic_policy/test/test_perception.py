@@ -72,3 +72,17 @@ def test_wraps():
         a = r.uniform(-9, 9)
         assert -math.pi / 4 <= wrap90(a) < math.pi / 4 and math.isclose(math.cos(4 * wrap90(a)), math.cos(4 * a), abs_tol=1e-9)
         assert -math.pi / 2 <= wrap180(a) < math.pi / 2
+
+
+def test_grip_keeps_fingers_off_the_box():
+    """Seed 1, scene 4 of the first comparison: the grip put a finger against the box and all tries failed."""
+    cube, box = dict(x=0.315, y=0.074, yaw=-0.497), dict(x=0.36, y=0.23, yaw=0.0)
+    assert choose_yaw(cube, []) == cube['yaw']
+    turned = choose_yaw(cube, [], box)
+    assert abs(turned - cube['yaw']) == pytest.approx(math.pi / 2)
+    assert choose_yaw(cube, [], dict(x=0.30, y=0.40, yaw=0.0)) == cube['yaw']
+
+
+def test_second_try_uses_the_other_grip():
+    cube = dict(x=0.3, y=0.0, yaw=0.2)
+    assert abs(choose_yaw(cube, [], other_axis=True) - choose_yaw(cube, [])) == pytest.approx(math.pi / 2)
