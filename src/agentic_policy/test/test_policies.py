@@ -32,6 +32,7 @@ def test_invalid_trees_feed_errors_back_then_fail(tmp_path):
     io.validate = lambda xml: (False, ['unknown node Foo'])
     ep = X.run_episode(io, io, vlm, scenes[0], 'vlm_bt', lib)
     assert ep['failure'].startswith('planning_failed') and ep['cubes_in_box'] == 0 and not lib.data['envs']
+    assert not any('SECRET' in c['prompt'] for c in vlm.calls)  # the executor's example tree is withheld
     prompts = [c['prompt'] for c in vlm.calls if c['purpose'] == 'plan']
     assert len(prompts) == 3 and 'unknown node Foo' in prompts[1] and 'unknown node' not in prompts[0]
 
@@ -131,3 +132,31 @@ def test_report(tmp_path):
     text = report.build(run).read_text()
     assert '6 of 14 planned' in text and '| planned | 1 |' in text and '| replayed | 11 |' in text
     assert (run / 'report' / 'time.png').stat().st_size > 5000
+
+
+def test_main_is_resumable_and_reruns_infra_errors(tmp_path, monkeypatch, capsys):
+    ros_io = pytest.importorskip('agentic_policy.ros_io')
+    io = FakeIO(build_scenes(1)[0], tmp_path / 'rec')
+
+    class Ctx:
+        def __enter__(self): return io
+        def __exit__(self, *_): pass
+    monkeypatch.setattr(ros_io, 'Ros', Ctx)
+    monkeypatch.setattr(ros_io, 'Referee', lambda _: io)
+    monkeypatch.setattr(X, 'VLMClient', lambda d, model, budget: FakeVLM(d, perfect_vlm(io)))
+    argv = ['x', '--run-dir', str(tmp_path / 'run'), '--recordings-dir', str(tmp_path / 'rec'), '--n-b', '1', '--n-d', '0']
+    monkeypatch.setattr('sys.argv', argv)
+    real = io.execute
+
+    def broken(*a):
+        real(*a)  # leaves a recording behind
+        raise ros_io.InfraError('sim died')
+    io.execute = broken
+    assert X.main() == 3 and not list((tmp_path / 'rec').iterdir())
+    io.execute = real
+    for _ in range(3):
+        assert X.main() == 0
+    done = sorted(p.name for p in (tmp_path / 'run' / 'episodes').iterdir())
+    assert done == ['s00_A_vlm_bt.infra1', 's00_A_vlm_bt.json', 's00_A_vlm_only.json', 's01_B_vlm_only.json']
+    first = json.loads((tmp_path / 'run' / 'episodes' / 's00_A_vlm_bt.json').read_text())
+    assert first['details']['new_environment'] and first['success']

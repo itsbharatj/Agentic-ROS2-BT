@@ -28,9 +28,9 @@ class Action(Strict):
 
 def step_schema(actions_per_call):
     return create_model('Step', __base__=Strict,
-                        observation=(str, Field(description='what the image and arm state show now, one or two sentences')),
-                        notes=(str, Field(description='your memory for later steps: pixel centres and edges of the '
-                                                      'cubes still to do, box centre, what is done, what is next')),
+                        observation=(str, Field(description='what the image and arm state show now, at most 20 words')),
+                        notes=(str, Field(description='your memory for later steps, compact: pixel centre and edge of '
+                                                      'each cube still to do, box centre, what is done, what is next')),
                         actions=(List[Action], Field(min_length=1, max_length=actions_per_call)))
 
 

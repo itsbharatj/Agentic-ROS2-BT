@@ -70,7 +70,7 @@ class LocateService:
             return True, dict(cubes=cubes, box=found['box'], in_box=found['in_box'])
 
 
-def run(io, vlm, library, max_looks=8, timeout_s=1800.0):
+def run(io, vlm, library, max_looks=6, timeout_s=1800.0):
     """One episode. Returns the policy's part of the episode record. VLMUnavailable passes through."""
     out = dict(claimed_success=False, failure='', skills=[], events=[], new_environment=False, env_id=None, why='',
                plan_tries=[], segments=None, tree_xml=None)
@@ -90,7 +90,7 @@ def run(io, vlm, library, max_looks=8, timeout_s=1800.0):
         out.update(new_environment=True, why=library.why_not_active(sig))
         io.status('planning the tree')
         try:
-            plan, tries = planner.make_plan(vlm, io.image(), io.describe(), io.validate)
+            plan, tries = planner.make_plan(vlm, io.image(), io.describe(), io.validate, max_looks)
         except planner.PlanningFailed as e:
             return dict(out, failure=f'planning_failed: {e}', looks=svc.log)
         out['plan_tries'] = tries
@@ -108,6 +108,6 @@ def run(io, vlm, library, max_looks=8, timeout_s=1800.0):
         raise svc.unavailable
     ok = bool(res['success'])
     library.finish_run(ok, counts=not svc.vlm_error)
-    failure = '' if ok else (f'vlm_error: {svc.vlm_error}' if svc.vlm_error else res['failure_code'] or 'tree failed')
+    failure = '' if ok else (f'vlm_error: {svc.vlm_error}' if svc.vlm_error else f"{res['failure_code'] or 'tree_failed'}: {res.get('message', '')}".rstrip(': '))
     return dict(out, claimed_success=ok, failure=failure, events=res['events'], skills=skills_from_events(res['events']),
                 looks=svc.log, recordings_after=library.recordings(), env_id_after=library.active)

@@ -32,7 +32,7 @@ class FakeIO:
     def image(self): return render(self.scene)
     def tip_pose(self): return self.tip
     def gripper_width(self): return self.width
-    def describe(self): return '[]'
+    def describe(self): return json.dumps(dict(nodes=[], example_tree='<BehaviorTree ID="SECRET"/>'))
     def validate(self, xml): return True, []
     def serve_locate(self, h): self.handler = h
 

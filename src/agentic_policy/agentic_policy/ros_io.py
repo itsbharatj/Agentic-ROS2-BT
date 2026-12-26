@@ -24,6 +24,10 @@ from .geometry import Camera, wrap180
 SKILLS = ('home', 'approach', 'grasp', 'carry', 'place_at', 'replay', 'move_to', 'set_gripper')
 
 
+# /bt/execute failure codes that say the system broke, not that the tree or the robot failed at the task
+INFRA_CODES = ('server_unavailable', 'cancel_unconfirmed', 'tree_exception', 'canceled')
+
+
 class InfraError(RuntimeError):
     """The simulator, a server or a topic did not respond. Not the policy's fault; the episode has to be run again."""
 
@@ -162,7 +166,11 @@ class RosIO(Node):
         ctx = dict(max_looks=max_looks, max_duration_s=float(timeout_s), locate_timeout_s=400.0)
         r = self._action(self._exec, ExecuteTree.Goal(tree_xml=xml, context_json=json.dumps(ctx)), '/bt/execute',
                          timeout_s + 120.0)
-        return dict(success=r.success, failure_code=r.failure_code, events=json.loads(r.events_json or '[]'))
+        events = json.loads(r.events_json or '[]')
+        end = events[-1] if events and events[-1].get('node') == '_run' else {}
+        if r.failure_code in INFRA_CODES:
+            raise InfraError(f"/bt/execute: {r.failure_code} {end.get('message', '')}")
+        return dict(success=r.success, failure_code=r.failure_code, message=end.get('message', ''), events=events)
 
     def serve_locate(self, handler):
         self._locate_handler = handler
@@ -186,10 +194,10 @@ class Referee:
             raise InfraError(f'reset failed: {r.message}')
 
     def truth(self):
-        r = self.io.call(self._truth, GetGroundTruth.Request())
-        if not r.success:
-            raise InfraError('ground truth not available')
-        return json.loads(r.state_json)
+        d = json.loads(self.io.call(self._truth, GetGroundTruth.Request()).state_json or '{}')
+        if 'in_box' not in d:
+            raise InfraError(f'no ground truth: {d}')
+        return d
 
 
 class Ros:

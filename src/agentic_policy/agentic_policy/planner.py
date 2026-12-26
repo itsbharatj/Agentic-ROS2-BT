@@ -1,4 +1,5 @@
 """First run in a new environment: the VLM classifies the segments and writes the behavior tree."""
+import json
 import xml.etree.ElementTree as ET
 from typing import List, Literal, Optional
 
@@ -41,7 +42,9 @@ FACTS
 - Any step can fail: a grasp can miss, a cube can be dropped, a recording may not exist yet.
 - The tree is stored and run again, unchanged, on later runs with new cube positions.
 
-AVAILABLE LEAF NODES (JSON; standard BT.CPP v4 control and decorator nodes are allowed too)
+- One run may look at most {max_looks} times.
+
+AVAILABLE NODES (JSON)
 {nodes}
 
 SYNTAX EXAMPLE, for a different job and with made-up node names (do not use these names):
@@ -62,6 +65,18 @@ DO THIS
    the cubes found, so that failed ones are retried; one failed cube must not stop the others; it must not loop
    forever. Fixed segments that cost planning time should be replayed when a recording exists, and otherwise be planned
    once and recorded. Put the recording's name in "recording" for such a segment, and use the same name in the tree.'''
+
+
+def without_example(nodes_json):
+    """/bt/describe also returns a complete hand-written tree for this very task. The VLM must not see it:
+    it would copy it, and the plan would no longer be its own."""
+    d = json.loads(nodes_json)
+    if isinstance(d, dict):
+        d = {k: v for k, v in d.items() if 'example' not in k}
+    text = json.dumps(d)
+    if 'main_tree_to_execute' in text:
+        raise PlanningFailed('the node description contains a ready-made tree')
+    return text
 
 
 def lint(plan):
@@ -87,9 +102,9 @@ def lint(plan):
     return errors
 
 
-def make_plan(vlm, image, nodes_json, validate):
+def make_plan(vlm, image, nodes_json, validate, max_looks):
     """validate(xml) -> (ok, errors). Returns (Plan, tries). Raises PlanningFailed; there is no fallback tree."""
-    base = PLAN_PROMPT.format(nodes=nodes_json)
+    base = PLAN_PROMPT.format(nodes=without_example(nodes_json), max_looks=max_looks)
     prompt, log = base, []
     for attempt in range(1, MAX_PLAN_TRIES + 1):
         try:

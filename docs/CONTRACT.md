@@ -78,7 +78,7 @@ Every skill enforces workspace, joint and speed limits. Skills are serialised: o
 1. `Locate.objects_json` = {"cubes":[{"name","x","y","z","yaw"}],"box":{"x","y","z":0.0,"yaw"},"in_box":[names]}. Only cubes still on the table are in "cubes"; z is the grasp height (cube centre, 0.02). success=false when the VLM fails or no box is seen. The box release height is set by the tree (about 0.12).
 2. When a skill leaf finishes, its entry in `events_json` and `/bt/events` also carries "skill", "success", "failure_code", "sim_duration", "plan_wall_s" (from the Skill result) and "cube" if known.
 3. SIM publishes TF `world`->`tcp` (point between the fingertips). Overhead image: up = world +x, right = world -y.
-4. At target yaw=0 the fingers open and close along world y; positive yaw is counter-clockwise seen from above. Cubes have 90 degree symmetry, so skills may choose an equivalent yaw.
+4. At target yaw=0 the fingers open and close along world y; positive yaw is counter-clockwise seen from above. Skills must keep the requested yaw modulo 180 degrees (never 90): the policies choose the finger axis to avoid neighbouring cubes.
 5. `recordings_dir` is a plain shared-disk path given at launch. The skill server reads the file at each replay (no caching), because agentic_policy moves recordings in and out when the environment changes. It creates the directory if missing and writes files atomically.
 
 ## Web console (package agentic_web, owner WEB)
