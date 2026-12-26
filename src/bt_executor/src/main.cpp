@@ -24,6 +24,7 @@ class EventLogger : public BT::StatusChangeLogger
 public:
   EventLogger(BT::Tree & tree, Runtime & rt, std::shared_ptr<GoalHandle> gh) : rt_(rt), gh_(gh)
   {
+    addPaths(tree.rootNode(), "", 1);
     enableTransitionToIdle(true);
     subscribeToTreeChanges(tree.rootNode());
   }
@@ -33,7 +34,7 @@ public:
     BT::NodeStatus to) override
   {
     json e{{"node", n.registrationName()}, {"name", n.name()}, {"from", BT::toStr(from)},
-      {"to", BT::toStr(to)}};
+      {"to", BT::toStr(to)}, {"uid", n.UID()}, {"path", paths_.at(n.UID())}};
     // Details belong to the entry in which the leaf ends, not to its later reset to IDLE.
     const bool ends = to == BT::NodeStatus::SUCCESS || to == BT::NodeStatus::FAILURE ||
       (from == BT::NodeStatus::RUNNING && to == BT::NodeStatus::IDLE);
@@ -49,8 +50,23 @@ public:
   void flush() override {}
 
 private:
+  // "Sequence[1]/Fallback[3]/...": node type and its position (from 1) among all children of its
+  // parent, starting inside the main BehaviorTree. The child of a SubTree is the first node of the
+  // tree it runs. TreeNode::fullPath() is not used because it leaves out the ancestors.
+  void addPaths(const BT::TreeNode * n, const std::string & prefix, size_t position)
+  {
+    const auto path = prefix + n->registrationName() + "[" + std::to_string(position) + "]";
+    paths_[n->UID()] = path;
+    if (const auto * c = dynamic_cast<const BT::ControlNode *>(n)) {
+      for (size_t i = 0; i < c->childrenCount(); ++i) addPaths(c->child(i), path + "/", i + 1);
+    } else if (const auto * d = dynamic_cast<const BT::DecoratorNode *>(n); d && d->child()) {
+      addPaths(d->child(), path + "/", 1);
+    }
+  }
+
   Runtime & rt_;
   std::shared_ptr<GoalHandle> gh_;
+  std::map<uint16_t, std::string> paths_;
 };
 
 class ExecutorNode : public rclcpp::Node

@@ -57,7 +57,8 @@ protected:
 
   void autoEvent(const char * from, const char * to, const json & extra = json::object())
   {
-    json e{{"node", auto_step_}, {"name", auto_name_}, {"from", from}, {"to", to}, {"auto", true}};
+    json e{{"node", auto_step_}, {"name", auto_name_}, {"from", from}, {"to", to}, {"auto", true},
+      {"owner_uid", UID()}};  // not "uid": this step is not a node of the tree
     e.update(extra);
     rt_.event(e);
   }

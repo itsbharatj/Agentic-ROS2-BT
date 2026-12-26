@@ -18,7 +18,7 @@ Work in progress. **There are no comparison results yet.**
 
 | Part | State |
 |---|---|
-| Behavior tree executor | Done; 51 tests pass against mock skills |
+| Behavior tree executor | Done; 54 tests pass against mock skills |
 | Policies, experiment runner, report | Done; 33 tests pass with a fake VLM |
 | Simulated YAM cell and skills | In progress; grasping and cube slip are being worked on |
 | Web console | Done; 56 tests pass on fake runs |

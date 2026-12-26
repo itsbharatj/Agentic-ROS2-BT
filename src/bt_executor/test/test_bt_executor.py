@@ -6,6 +6,7 @@ import subprocess
 import sys
 import threading
 import time
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 os.environ.setdefault('ROS_DOMAIN_ID', '12')
@@ -172,6 +173,51 @@ def test_skill_fields_in_events(h):
     for e in ev:
         assert {'t', 'node', 'name', 'from', 'to'} <= set(e)
     # Late messages of the previous test may come first, so compare the tail.
+    wait(lambda: h.topic[-1:] == ev[-1:], what='the last event on /bt/events')
+    assert h.topic[-len(ev):] == ev
+
+
+def tree_nodes(xml):
+    """[(type, name, path)] in document order with SubTrees expanded; uid = index + 1."""
+    root = ET.fromstring(xml)
+    trees = {t.get('ID'): t for t in root.iter('BehaviorTree')}
+    out = []
+
+    def walk(e, prefix, position):
+        kind = e.get('ID') if e.tag in ('Action', 'Condition', 'Control', 'Decorator') else e.tag
+        path = f'{prefix}{kind}[{position}]'
+        out.append((kind, e.get('name') or (e.get('ID') if kind == 'SubTree' else kind), path))
+        for i, c in enumerate(trees[e.get('ID')] if kind == 'SubTree' else e):
+            walk(c, path + '/', i + 1)
+    walk(trees[root.get('main_tree_to_execute') or next(iter(trees))][0], '', 1)
+    return out
+
+
+SUBTREES = ('<root BTCPP_format="4" main_tree_to_execute="M">'
+            '<BehaviorTree ID="S"><Sequence><!-- c --><Action ID="Home"/><AlwaysSuccess/>'
+            '<AlwaysSuccess/></Sequence></BehaviorTree>'
+            '<BehaviorTree ID="M"><Sequence><SubTree ID="S"/><AlwaysSuccess/>'
+            '<SubTree ID="S" name="again"/><LocateObjects box_pose="{b}"/></Sequence>'
+            '</BehaviorTree></root>')
+
+
+@pytest.mark.parametrize('xml', [CLEAR, TYPICAL, SUBTREES], ids=['clear', 'typical', 'subtrees'])
+def test_uid_and_path_locate_the_node(h, xml):
+    h.mock.reset({'place_at': ['no_plan']}, cubes={} if xml == SUBTREES else CUBES)
+    r, ev = h.run(xml)
+    assert r.success
+    nodes, seen, state = tree_nodes(xml), set(), {}
+    for e in ev:
+        if e['node'] == '_run' or e.get('auto'):
+            assert 'uid' not in e and 'path' not in e
+            assert e['node'] == '_run' or nodes[e['owner_uid'] - 1][0] in ('Home', 'Approach')
+            continue
+        assert nodes[e['uid'] - 1] == (e['node'], e['name'], e['path'])
+        # Following one uid gives a gapless history, so events are never credited to a twin.
+        assert e['from'] == state.get(e['uid'], 'IDLE')
+        state[e['uid']] = e['to']
+        seen.add(e['uid'])
+    assert seen == set(range(1, len(nodes) + 1))
     wait(lambda: h.topic[-1:] == ev[-1:], what='the last event on /bt/events')
     assert h.topic[-len(ev):] == ev
 
