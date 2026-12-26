@@ -12,6 +12,7 @@ import traceback
 from pathlib import Path
 
 from . import policy_vlm_bt, policy_vlm_only
+from .attempt import Attempt
 from .library import Library
 from .metrics import by_purpose, drops, failure_codes, split_time
 from .scenes import BOX_HOME, BOX_MOVED, build_scenes
@@ -50,7 +51,8 @@ def load_manifest(run_dir, cfg):
     return m
 
 
-def run_episode(io, referee, vlm, scene, policy, library, actions_per_call=1, max_steps=policy_vlm_only.MAX_STEPS):
+def run_episode(io, referee, vlm, scene, policy, library, actions_per_call=1, max_steps=policy_vlm_only.MAX_STEPS,
+                attempt=None):
     """InfraError and VLMUnavailable pass through: such an episode is not a result."""
     r = io.skill('home')  # drops whatever the last episode left in the gripper, before the reset
     if not r['success']:
@@ -60,19 +62,23 @@ def run_episode(io, referee, vlm, scene, policy, library, actions_per_call=1, ma
     start = referee.truth()
     if start['in_box']:
         raise infra_error()(f"reset left cubes in the box: {start['in_box']}")
+    if attempt:
+        attempt.start()
     since, t0 = len(vlm.calls), time.monotonic()
     if policy == 'vlm_bt':
         out = policy_vlm_bt.run(io, vlm, library)
     else:
         out = policy_vlm_only.run(io, vlm, max_steps=max_steps, actions_per_call=actions_per_call)
     wall = time.monotonic() - t0
+    if attempt:
+        attempt.end()
     io.status('finished')
     io.sleep_sim(1.0)
     end = referee.truth()
     calls = vlm.calls[since:]
     totals = vlm.totals(since)
     n = len(scene['cubes'])
-    return dict(scene=scene, policy=policy, phase=scene['phase'], vlm_fake=vlm.fake, model=vlm.model,
+    return dict(attempt.fields() if attempt else {}, scene=scene, policy=policy, phase=scene['phase'], vlm_fake=vlm.fake, model=vlm.model,
                 cubes_in_box=len(end['in_box']), cubes_total=n, success=len(end['in_box']) == n,
                 claimed_success=out['claimed_success'], failure=out['failure'],
                 **split_time(out['skills'], totals), **totals, vlm_by_purpose=by_purpose(calls),
@@ -86,12 +92,14 @@ class Snapshot:
     def __init__(self, run_dir, rec_dir):
         self.dir, self.pairs = run_dir / 'before_episode', [('library', run_dir / 'library'), ('recordings', rec_dir)]
 
-    def take(self, episode_file):
+    def take(self, episode_file, attempt_id=None):
         shutil.rmtree(self.dir, ignore_errors=True)
         self.dir.mkdir()
         for name, src in self.pairs:
             src.mkdir(parents=True, exist_ok=True)
             shutil.copytree(src, self.dir / name)
+        if attempt_id:
+            (self.dir / 'attempt').write_text(attempt_id)  # so that readers can tell which try is running
         (self.dir / 'episode').write_text(str(episode_file.resolve()))  # written last: marks the copy as complete
 
     def settle(self):
@@ -138,6 +146,8 @@ def main():
             print('todo', episode_path(a.run_dir, s, p).stem)
         return 0
 
+    from std_msgs.msg import String
+
     from .ros_io import InfraError, Referee, Ros
     budget = CallBudget(a.call_cap)
     with Ros() as io:
@@ -145,27 +155,34 @@ def main():
         for scene, policy in todo[:a.max_episodes]:
             path = episode_path(a.run_dir, scene, policy)
             vlm = VLMClient(a.run_dir / 'vlm' / path.stem, model=a.model, budget=budget)
+            attempt = Attempt(path.stem, a.run_dir)
+            vlm.attempt_id = attempt.id
+            events = io.create_subscription(String, '/bt/events', attempt.on_event, 1000)
             snap = Snapshot(a.run_dir, a.recordings_dir)
-            snap.take(path)
+            snap.take(path, attempt.id)
             library = Library(a.run_dir / 'library', a.recordings_dir)
             rec = None
             try:
                 if a.video:
                     from .video import Recorder
                     rec = Recorder(io, a.run_dir / 'videos' / f'{path.stem}.mp4', path.stem)
-                ep = run_episode(io, referee, vlm, scene, policy, library, a.actions_per_call)
+                ep = run_episode(io, referee, vlm, scene, policy, library, a.actions_per_call, attempt=attempt)
             except (InfraError, VLMUnavailable) as e:
                 # Kept for the report, but not a result: the next invocation runs the episode again.
+                if attempt.wall_start and not attempt.wall_end:
+                    attempt.end()
                 snap.settle()  # e.g. a first run stays a first run
                 n = len(list((a.run_dir / 'episodes').glob(f'{path.stem}.infra*')))
                 write_json(a.run_dir / 'episodes' / f'{path.stem}.infra{n + 1}', dict(
-                    policy=policy, phase=scene['phase'], error=str(e), trace=traceback.format_exc(), **vlm.totals()))
+                    policy=policy, phase=scene['phase'], error=str(e), trace=traceback.format_exc(), **vlm.totals(), **attempt.fields()))
                 print(f'{path.stem}: infrastructure error, not counted: {e}', file=sys.stderr)
                 return 3
             finally:
+                io.destroy_subscription(events)
+                attempt.close()
                 if rec:
                     rec.close()
-            write_json(path, ep)
+            write_json(path, dict(ep, **(rec.info() if rec else {})))
             snap.settle()
             total = 'unknown' if ep['total_s'] is None else f"{ep['total_s']:.0f} s"
             print(f"{path.stem}: {ep['cubes_in_box']}/{ep['cubes_total']} in box, total {total}, "

@@ -12,6 +12,10 @@ agentic-logs --runs-dir runs runs                       # also: episodes, show I
 For agents: `/llms.txt` describes the API, ids and rules; `/api/runs/<run>/digest.md` and `/api/episodes/<id>/digest.md` are the
 compact summaries. `agentic-logs show ID` prints the same text without a server.
 
+**Times.** Call-to-attempt matching, skill times and the video position come from the fields listed in `agentic_policy/README.md`
+("Log files"). Runs logged before those fields existed still work: calls are then matched by count and duration, and vlm_only skills
+show only the bounds between two VLM calls. A video position exists for tree events only, because only they carry simulated time.
+
 **Exposing it.** The server listens on 127.0.0.1 and refuses foreign Host names. `--host 0.0.0.0` lets everyone who can reach the
 machine read all prompts, answers, images, videos and the live camera: there is no login and no encryption. They cannot change
 anything or move the robot. Behind a tunnel or proxy keep 127.0.0.1 and add `--allow-host NAME`. An export contains the prompts and

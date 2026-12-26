@@ -27,9 +27,9 @@ def test_image_axes_match_contract():
 
 def test_cube_top_plane_matters():
     cam = default_camera()
-    px = cam.to_pixel(0.44, -0.24, CUBE)
-    assert math.dist(cam.to_world(*px, CUBE), (0.44, -0.24)) < 1e-9
-    assert 0.01 < math.dist(cam.to_world(*px, 0), (0.44, -0.24)) < 0.015
+    px = cam.to_pixel(0.39, -0.24, CUBE)
+    assert math.dist(cam.to_world(*px, CUBE), (0.39, -0.24)) < 1e-9
+    assert 0.01 < math.dist(cam.to_world(*px, 0), (0.39, -0.24)) < 0.015
 
 
 def test_perfect_pixels_give_truth():

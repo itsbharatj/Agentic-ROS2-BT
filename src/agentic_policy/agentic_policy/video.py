@@ -48,6 +48,7 @@ class Recorder:
 
     def __init__(self, node, path, title):
         self.path, self.title, self.writer, self.t0, self.frames, self.text = path, title, None, None, 0, ''
+        self.wall0 = None
         self.lock, self.open = threading.Lock(), True
         self.node = node
         self.subs = [node.create_subscription(Image, '/scene_cam/image', self.on_image, 10),
@@ -58,7 +59,6 @@ class Recorder:
         self.text = m.data
 
     def on_event(self, m):
-
         e = json.loads(m.data)
         if e.get('to') == 'RUNNING' and e.get('node') in ('Home', 'Approach', 'Grasp', 'Carry', 'PlaceAt', 'ReplaySegment'):
             self.text = {'PlaceAt': 'PlaceAt (planned)', 'ReplaySegment': 'ReplaySegment (recording)'}.get(e['node'], e['node'])
@@ -70,9 +70,13 @@ class Recorder:
                 return
             t = m.header.stamp.sec + m.header.stamp.nanosec * 1e-9
             if self.writer is None:
-                self.writer, self.t0 = Writer(self.path, m.width, m.height), t
+                self.writer, self.t0, self.wall0 = Writer(self.path, m.width, m.height), t, time.time()
             self.writer.write(overlay(to_bgr(m), self.title, self.text, t - self.t0))
             self.frames += 1
+
+    def info(self):
+        """Position in the file = (sim time - video_first_frame_sim_t), as long as no frame was lost."""
+        return dict(video_first_frame_sim_t=self.t0, video_first_frame_wall=self.wall0, video_frames=self.frames, video_fps=FPS)
 
     def close(self):
         for s in self.subs:

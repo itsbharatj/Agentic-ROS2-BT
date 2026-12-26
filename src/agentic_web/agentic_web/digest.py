@@ -177,13 +177,18 @@ def _fit(blocks, room):
 
 
 def tree_lines(tree, limit=60):
-    out = []
+    out, auto = [], {}
+    for a in tree['auto_steps']:
+        auto.setdefault(a['owner'], {})[a['name']] = a  # the last state of each
     for n in tree['nodes'][:limit]:
         mark = {'SUCCESS': 'ok', 'FAILURE': 'FAILED', 'HALTED': 'halted', '': 'never ended' if n['state'] == 'RUNNING' else 'never ran'}[n['result']]
         attrs = ' '.join(f'{ident(k)}={ident(v)}' for k, v in n['attrs'].items() if not str(v).startswith('{'))
         label = ident(n['node']) + (f" \"{ident(n['name'])}\"" if n['name'] != n['node'] else '')
         cnt = f" ({n['successes']} ok, {n['failures']} failed)" if n['successes'] + n['failures'] > 1 else ''
         out.append(f"{'  ' * n['depth']}- {label}{' ' + attrs if attrs else ''}: {mark}{cnt}{' ' + code(n['failure_code']) if n['failure_code'] else ''}")
+        for a in auto.get(n['id'], {}).values():
+            state = {'SUCCESS': 'ok', 'FAILURE': 'FAILED', 'RUNNING': 'never ended'}.get(a['to'], 'halted')
+            out.append(f"{'  ' * (n['depth'] + 1)}- automatic {ident(a['node'])}, added by the executor: {state}{' ' + code(a['failure_code']) if a['failure_code'] else ''}")
     if len(tree['nodes']) > limit:
         out.append(f"({len(tree['nodes']) - limit} more nodes)")
     return out
@@ -239,6 +244,8 @@ def episode(run, ep, max_chars=MAX_CHARS, tl=None):
     tail = ['', '## Raw data', '', f"- result JSON: {links['raw']}", f"- full timeline: {links['timeline']}",
             f"- VLM calls: {links['vlm_calls']} (one call with prompt and answer: /api/vlm-calls/<call id>, its image: .../image)",
             f"- files: `{run.path}/episodes/{ep}{'' if INFRA.fullmatch(ep) else '.json'}`, `{run.path}/vlm/{INFRA.sub(r'\1', ep)}/calls.jsonl`"]
+    if run.events_file(ep):
+        tail.append(f'- tree events as they arrived: `{run.events_file(ep)}`')
     if links['video']:
         tail.append(f"- video: {links['video']}")
     md += ['## Step by step', '', f"Times are {tl['axis']}; `a..b` means only bounds are known."] + tl['notes'] + ['']

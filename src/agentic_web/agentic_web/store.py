@@ -24,6 +24,7 @@ INFRA_CODES = ('server_unavailable', 'cancel_unconfirmed', 'tree_exception', 'ca
 STALE_S = 1800  # an episode without a result and without log activity for this long is not called running any more
 STEM = re.compile(r's(\d+)_([A-Za-z0-9]+)_(.+)')
 INFRA = re.compile(r'(.+)\.infra(\d+)')
+ATTEMPT = re.compile(r'\w[\w.-]*')  # becomes a file name
 CODE = re.compile(r'[a-z][a-z0-9_]{0,40}')
 
 
@@ -91,8 +92,8 @@ def parse_json(path):
     return (d, '') if isinstance(d, dict) and d else (None, f'{path.name}: expected a JSON object with data')
 
 
-def parse_calls(path):
-    """-> (records with 'line', problems). A last line without newline is still being written."""
+def parse_lines(path):
+    """A .jsonl file -> (records with 'line', problems). A last line without newline is still being written."""
     out, problems = [], []
     text = path.read_text(errors='replace')
     lines = text.split('\n')
@@ -105,11 +106,11 @@ def parse_calls(path):
             if not isinstance(d, dict):
                 raise ValueError('not an object')
         except (ValueError, RecursionError) as e:
-            problems.append(f'calls.jsonl line {i} is broken: {e}')
+            problems.append(f'{path.name} line {i} is broken: {e}')
             continue
         out.append(dict(d, line=i))
     if tail.strip():
-        problems.append(f'calls.jsonl line {len(lines) + 1} is incomplete (still being written, or cut off)')
+        problems.append(f'{path.name} line {len(lines) + 1} is incomplete (still being written, or cut off)')
     return out, problems
 
 
@@ -155,6 +156,13 @@ class Run:
         except OSError:
             return None, None
 
+    def running_attempt(self):
+        """attempt_id the runner is working on, '' if it does not log one."""
+        try:
+            return (self.path / 'before_episode' / 'attempt').read_text().strip()
+        except (OSError, ValueError):
+            return ''
+
     def stems(self):
         """All episode ids (without run) that left a trace: results, infra attempts, VLM logs, the marker."""
         results = {p.stem for p in self._files('episodes', '*.json')}
@@ -176,24 +184,34 @@ class Run:
         if not f.exists():
             return [], []
         try:
-            return self.cache.get(f, parse_calls)
+            return self.cache.get(f, parse_lines)
         except OSError as e:
             return [], [f'calls.jsonl: {e}']
 
     def attribution(self, stem):
-        """calls.jsonl keeps growing over repeated attempts and has no attempt id.
+        """calls.jsonl keeps growing over repeated attempts. Records carry the attempt_id of their attempt.
 
-        Match blocks to attempts by the call count and VLM time each attempt reported.
+        Logs from before attempt_id existed: match blocks to attempts by the call count and VLM time each attempt reported.
         -> {episode or attempt id: [records], 'rest': [records], 'exact': bool}
         """
-        recs = self.calls(stem)[0]
+        every = self.calls(stem)[0]
+        recs = [r for r in every if not r.get('attempt_id')]
+        tagged = [r for r in every if r.get('attempt_id')]
         out, exact = {}, True
+
+        def by_id(d):
+            nonlocal tagged
+            mine = [r for r in tagged if r['attempt_id'] == d['attempt_id']]
+            tagged = [r for r in tagged if r['attempt_id'] != d['attempt_id']]
+            return mine
 
         def same(block, d):
             want = num(d.get('vlm_wall_s'))
             return want is None or abs(sum(num(r.get('wall_s')) or 0 for r in block) - want) < 1e-3
         d = self._json(self.path / 'episodes' / f'{stem}.json')[0] if (self.path / 'episodes' / f'{stem}.json').exists() else None
-        if d:
+        if d and d.get('attempt_id'):
+            out[stem] = by_id(d)
+        elif d:
             n = num(d.get('vlm_calls'))
             n = len(recs) if n is None else int(n)
             cut = max(0, len(recs) - max(0, n))
@@ -202,6 +220,9 @@ class Run:
         pos, rest = 0, []
         for f in sorted(self._files('episodes', f'{stem}.infra*'), key=lambda p: (len(p.name), p.name)):
             i = as_dict(self._json(f)[0])
+            if i.get('attempt_id'):
+                out[f.name] = by_id(i)
+                continue
             n = int(num(i.get('vlm_calls')) or 0)
             at = next((s for s in range(pos, len(recs) - n + 1) if same(recs[s:s + n], i)), None)
             if at is None:
@@ -210,10 +231,12 @@ class Run:
             out[f.name] = recs[at:at + n]
             pos = at + n
         rest += recs[pos:]
+        rest = sorted(rest + tagged, key=lambda r: r['line'])  # left: the running attempt, and attempts that were killed
         current, since = self.marker()
         if not d and rest:
             if current == stem:
-                mine = [r for r in rest if (num(r.get('t')) or 0) >= since - 1]
+                now = self.running_attempt()
+                mine = [r for r in rest if (r.get('attempt_id') == now if now else (num(r.get('t')) or 0) >= since - 1)]
                 out[stem], rest = mine, [r for r in rest if r not in mine]
             else:
                 out[stem], rest = rest, []
@@ -225,6 +248,30 @@ class Run:
         name = ep if INFRA.fullmatch(ep) else f'{ep}.json'
         f = self.path / 'episodes' / name
         return self._json(f) if f.exists() else ({}, '')
+
+    def attempt_id(self, ep):
+        """attempt_id of a result, an infra attempt, or the running or last unfinished attempt; None if not logged."""
+        d = as_dict(self.record(ep)[0])
+        got = d.get('attempt_id')
+        if not d and not INFRA.fullmatch(ep):
+            if self.marker()[0] == ep:
+                got = self.running_attempt()
+            else:
+                calls = self.attribution(ep).get(ep) or [{}]
+                got = calls[-1].get('attempt_id')
+        return got if isinstance(got, str) and ATTEMPT.fullmatch(got) else None
+
+    def events_file(self, ep):
+        """/bt/events of this attempt, written line by line as they arrived; None if there is no such file."""
+        a = self.attempt_id(ep)
+        return self.inside(self.path / 'events' / f'{a}.jsonl') if a else None
+
+    def logged_events(self, ep):
+        f = self.events_file(ep)
+        try:
+            return [{k: v for k, v in e.items() if k != 'line'} for e in self.cache.get(f, parse_lines)[0]] if f else []
+        except OSError:
+            return []
 
     def video(self, ep):
         return None if INFRA.fullmatch(ep) else self.inside(self.path / 'videos' / f'{ep}.mp4')
@@ -248,12 +295,13 @@ class Run:
         calls, call_problems = owner.get(ep, []), self.calls(stem)[1]
         problems += call_problems
         if len(self.calls(stem)[0]) and not owner['exact']:
-            problems.append('VLM calls could not be matched exactly to this attempt (the log has no attempt id)')
+            problems.append('VLM calls could not be matched exactly to this attempt (this log has no attempt ids)')
         if as_dict(d).get('failure') and failure_code(d['failure']) in INFRA_CODES and not m:
             problems.append(f"the failure code {failure_code(d['failure'])} is an infrastructure code, but this was logged as a result")
         now, running = time.time(), self.marker()[0] == stem
         activity = max([self.marker()[1] or 0 if running else 0] +
-                       [(num(r.get('t')) or 0) + (num(r.get('wall_s')) or 0) for r in calls])
+                       [(num(r.get('t')) or 0) + (num(r.get('wall_s')) or 0) for r in calls] +
+                       [num(as_dict(d).get('episode_wall_end')) or 0] + [f.stat().st_mtime for f in [self.events_file(ep)] if f and not d])
         if error:
             status = 'unreadable'
         elif m:
@@ -285,7 +333,7 @@ class Run:
             **{k: num(d.get(k)) for k in ('total_s', 'motion_sim_s', 'vlm_wall_s', 'plan_wall_s', 'vlm_calls', 'retries', 'vlm_errors',
                                           'tokens_in', 'tokens_out', 'listed_cost_usd', 'episode_wall_s')},
             new_environment=details.get('new_environment'),
-            started=next((num(r.get('t')) for r in calls), None), last_activity=activity or None,
+            attempt_id=self.attempt_id(ep), started=num(d.get('episode_wall_start')) or next((num(r.get('t')) for r in calls), None), last_activity=activity or None,
             has_video=self.video(ep) is not None, problems=problems)
         if not d:  # nothing written yet: count what is in the VLM log so far
             s.update(vlm_calls=len(calls), vlm_wall_s=sum(num(r.get('wall_s')) or 0 for r in calls),

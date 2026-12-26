@@ -1,5 +1,6 @@
 """vlm_only: the VLM picks every motion from the current image, the arm state and the step history."""
 import math
+import time
 from typing import List, Literal, Optional
 
 from pydantic import Field, create_model
@@ -44,23 +45,26 @@ Always mark the TOP face. Your pixels are converted to metres exactly, using pix
 
 GEOMETRY (metres, z = 0 is the table)
 - Cubes have 0.04 sides. To grasp, put the fingertips at height 0.02 over the centre of the cube, then close.
-- The gripper always points straight down. The fingers open to at most 0.09, so a centred open gripper leaves 0.025 on each side.
+- The gripper always points straight down. The fingers open to at most 0.09; at 0.075 a centred gripper leaves 0.017 on each side.
   Each finger is about 0.02 thick and 0.04 wide. Cubes may be only 0.09 apart (centre to centre): choose the edge so \
 that no finger comes down on a neighbour.
 - edge_pixels sets the yaw: the fingers move at right angles to that edge and press on it and on the opposite edge.
 - The box is open on top, inside 0.18 x 0.18, walls 0.08 high. A held cube reaches 0.02 below the fingertips.
-- Safe height for sideways moves: 0.20. With or without a cube, never move sideways below 0.15.
-- To drop: fingertips at 0.12 over the centre of the box opening (pixel_plane box_rim), then open. Aim a little apart for each \
-cube so they do not pile up.
+- Reach is limited, and less so close to the table. Greatest horizontal distance of the fingertips from the arm's base axis \
+(pixel [{bu:.0f}, {bv:.0f}]): 0.51 at height 0.02, 0.46 at 0.12, 0.43 at 0.15, 0.36 at 0.20. Beyond that move_to fails with no_plan.
+- Safe height for sideways moves: 0.12 to 0.15; use 0.12 for far targets. That also clears the box walls with a cube held. \
+Never move sideways below 0.12.
+- To drop: from 0.12 over the centre of the box opening (pixel_plane box_rim), open. No need to go lower. Aim a little apart for \
+each cube so they do not pile up.
 
 ACTIONS
 - move_to: fingertips to target_pixel at height_m, at the yaw set by edge_pixels. null pixel = same x, y; null edge = same yaw.
-- set_gripper: opening_m 0.09 = open, 0 = close. Closing stops at the cube: a width near 0.04 means a cube is held, near 0 means the grasp missed.
+- set_gripper: opening_m 0.075 = open (home opens to this too; more only if no neighbour is near), 0 = close. Closing stops at the cube: a width near 0.04 means a cube is held, near 0 means the grasp missed.
 - home: arm up and out of the camera view, gripper OPENS (drops a held cube). Use it when you need a clear view.
 - done: ends the episode. Use it only when a clear view shows no cube left on the table.
 
 A usual cycle for one cube: move_to above it at 0.12 with its edge and the gripper open; move_to straight down to 0.02 with \
-null pixel and null edge; set_gripper 0; move_to straight up to 0.20; move_to above the box at 0.20; down to 0.12; set_gripper 0.09; up to 0.20.
+null pixel and null edge; set_gripper 0; move_to straight up to 0.12; move_to above the box at 0.12; set_gripper 0.075; then above the next cube.
 The arm hides part of the table while it works. In the first, clear view write the pixel centre and an edge of every cube \
 and the box centre into your notes, and use them later. If the arm hides a cube, trust your notes, not a guess. After a failed \
 grasp look again, since the cube may have moved. You have at most {steps} steps in total.'''
@@ -104,7 +108,8 @@ def run(io, vlm, max_steps=MAX_STEPS, actions_per_call=1):
     schema = step_schema(actions_per_call)
     cam = io.camera()
     n = 'ONE action' if actions_per_call == 1 else f'1 to {actions_per_call} actions, run in order without a new image between them'
-    system = SYSTEM.format(n=n, w=cam.width, h=cam.height, ppm=cam.fx / cam.position[2] / 100, steps=max_steps)
+    base = cam.to_pixel(0, 0, 0)
+    system = SYSTEM.format(n=n, w=cam.width, h=cam.height, ppm=cam.fx / cam.position[2] / 100, steps=max_steps, bu=base[0], bv=base[1])
     notes, history, last, i = 'none yet', [], 'home (ok)', 0
     while i < max_steps:
         io.status(f'step {i + 1}: VLM is choosing')
@@ -144,8 +149,9 @@ def run(io, vlm, max_steps=MAX_STEPS, actions_per_call=1):
                 history.append(f'{i}. {last}')
                 break
             io.status(f'step {i}: {what}')
+            t0 = time.time()
             r = io.skill(**call)
-            out['skills'].append(dict(r, skill=call['name'], cube=None))
+            out['skills'].append(dict(r, skill=call['name'], cube=None, wall_start=t0, wall_end=time.time()))
             w = r.get('gripper_width')
             res = 'ok' if r['success'] else f"FAILED {r['failure_code']} {r['message']}"
             last = f'{what} -> {res}' + (f', gripper {w:.3f}' if w is not None else '')

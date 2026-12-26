@@ -27,6 +27,8 @@ class FakeIO:
                                              if max(abs(c[0] - b[0]), abs(c[1] - b[1])) < 0.09])
 
     def sleep_sim(self, s): pass
+    def create_subscription(self, *a): self.sub = a; return a
+    def destroy_subscription(self, s): self.sub = None
     def status(self, t): self.log.append(t)
     def camera(self): return default_camera()
     def image(self): return render(self.scene)

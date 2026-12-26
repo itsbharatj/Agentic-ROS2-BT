@@ -32,6 +32,27 @@ def text(api, path):
     return get(api, path).decode()
 
 
+NEW = ('attempt_id', 'episode_wall_start', 'episode_wall_end', 'bt_events_file', 'video_first_frame_sim_t', 'video_first_frame_wall', 'video_frames', 'video_fps')
+
+
+@pytest.fixture(scope='session')
+def old_api(fake_runs, tmp_path_factory):
+    """The same run as it would have been logged before attempt ids and wall times were added."""
+    root = tmp_path_factory.mktemp('old')
+    run = shutil.copytree(fake_runs / RUN, root / RUN)
+    shutil.rmtree(run / 'events')
+    (run / 'before_episode' / 'attempt').unlink()
+    for f in (run / 'episodes').iterdir():
+        d = {k: v for k, v in json.loads(f.read_text()).items() if k not in NEW}
+        for s in d.get('details', {}).get('skills', []):
+            s.pop('wall_start', None), s.pop('wall_end', None)
+        f.write_text(json.dumps(d))
+    for f in (run / 'vlm').glob('*/calls.jsonl'):
+        rows = [json.loads(x) for x in f.read_text().splitlines()]
+        f.write_text(''.join(json.dumps({k: v for k, v in x.items() if k != 'attempt_id'}) + '\n' for x in rows))
+    return Api(Store(root))
+
+
 def mini_run(tmp_path, name='r'):
     """A small hand-made run directory for broken-file tests."""
     d = tmp_path / name
@@ -83,7 +104,9 @@ def test_every_documented_endpoint_exists(api):
 
 # -- one episode
 
-def test_vlm_calls_are_matched_to_attempts(api):
+@pytest.mark.parametrize('which', ['api', 'old_api'])
+def test_vlm_calls_are_matched_to_attempts(which, request):
+    api = request.getfixturevalue(which)
     lost, final = (get(api, f'/api/vlm-calls?limit=500&episode={RUN}:s01_B_vlm_only{x}')['items'] for x in ('.infra1', ''))
     assert (len(lost), len(final)) == (6, 33) and lost[-1]['error'] and not {c['id'] for c in lost} & {c['id'] for c in final}
     assert not get(api, f'/api/episodes/{INFRA}')['summary']['problems']
@@ -130,13 +153,73 @@ def test_automatic_steps_and_infrastructure_codes():
     assert listed and set(re.findall(r"'(\w+)'", listed[1])) == set(store.INFRA_CODES)
 
 
-def test_timeline_order_and_steps(api):
-    tl = get(api, f'/api/episodes/{LIMIT}')['timeline']
+def test_steps_of_old_logs_have_bounds_only(old_api):
+    tl = get(old_api, f'/api/episodes/{LIMIT}')['timeline']
     kinds = [i['kind'] for i in tl['items']]
     assert kinds == ['vlm', 'skill'] * 12
     assert all(i['time_source'] == 'bounded' for i in tl['items'][:-1] if i['kind'] == 'skill')
     ends = [i['end_s'] for i in tl['items'] if i['end_s'] is not None]
     assert ends == sorted(ends) and any('not logged for vlm_only' in n for n in tl['notes'])
+
+
+def test_logged_times_are_used(api, fake_runs):
+    d = json.loads((fake_runs / RUN / 'episodes' / 's02_B_vlm_only.json').read_text())
+    tl = get(api, f'/api/episodes/{LIMIT}')['timeline']
+    skills = [i for i in tl['items'] if i['kind'] == 'skill']
+    assert tl['t0'] == d['episode_wall_start'] and 'episode started' in tl['axis'] and not tl['notes']
+    assert tl['end_s'] == pytest.approx(d['episode_wall_s'])
+    assert [i['kind'] for i in tl['items']] == ['vlm', 'skill'] * 12 and {i['time_source'] for i in skills} == {'logged'}
+    for i, s in zip(skills, d['details']['skills'], strict=True):
+        assert (i['start_s'], i['end_s']) == pytest.approx((s['wall_start'] - tl['t0'], s['wall_end'] - tl['t0']))
+    bt = get(api, f'/api/episodes/{BT}')['timeline']
+    for i in bt['items']:
+        if i['kind'] == 'skill':  # the fake simulated clock runs with the wall clock, and the video starts 2 s early
+            assert i['video_s'] == pytest.approx(i['end_s'] + 2, abs=1e-3)
+
+
+def test_calls_of_a_killed_attempt_belong_to_no_result(tmp_path):
+    d, api = mini_run(tmp_path)
+    call = dict(t=1.0, purpose='step', wall_s=2.0, error='', output=None)
+    ids = ['a1', 'a2', 'a2', 'a3']  # a1 was killed, a2 broke off, a3 finished
+    (d / 'vlm' / 's00_A_vlm_only' / 'calls.jsonl').write_text(''.join(json.dumps(dict(call, attempt_id=i)) + '\n' for i in ids))
+    (d / 'episodes' / 's00_A_vlm_only.infra1').write_text(json.dumps(dict(error='x', attempt_id='a2', vlm_calls=2)))
+    (d / 'episodes' / 's00_A_vlm_only.json').write_text(json.dumps(dict(success=True, attempt_id='a3', vlm_calls=1)))
+    lines = {e['episode']: [c['line'] for c in get(api, e['links']['vlm_calls'])['items']] for e in get(api, '/api/episodes')['items']}
+    assert lines == {'s00_A_vlm_only': [4], 's00_A_vlm_only.infra1': [2, 3]}
+
+
+def test_tree_events_survive_an_infrastructure_error(tmp_path, fake_runs):
+    d, api = mini_run(tmp_path)
+    done = json.loads((fake_runs / RUN / 'episodes' / 's00_A_vlm_bt.json').read_text())
+    lines = (fake_runs / RUN / done['bt_events_file']).read_text().splitlines()
+    assert [json.loads(x) for x in lines] == done['details']['events']
+    (d / 'events').mkdir()
+    (d / 'events' / 'a1.jsonl').write_text('\n'.join(lines[:60]) + '\n{"node": "Gra')  # cut off in the middle of a line
+    (d / 'events' / 'secret.jsonl').symlink_to(tmp_path / 'elsewhere')
+    f = d / 'episodes' / 's00_A_vlm_bt.infra1'
+    f.write_text(json.dumps(dict(error='sim died', attempt_id='a1')))
+    items = get(api, '/api/episodes/r:s00_A_vlm_bt.infra1')['timeline']['items']
+    assert any(i['kind'] == 'skill' and i['time_source'] == 'logged' for i in items)
+    assert 'a1.jsonl' in text(api, '/api/episodes/r:s00_A_vlm_bt.infra1/digest.md')
+    for bad in ('../events/a1', 'secret', '', 5, None):
+        f.write_text(json.dumps(dict(error='sim died', attempt_id=bad)))
+        assert get(api, '/api/episodes/r:s00_A_vlm_bt.infra1')['timeline']['items'] == []
+
+
+def test_automatic_steps_sit_under_their_node(tmp_path):
+    d, api = mini_run(tmp_path)
+
+    def e(node, frm, to, wall, **kw):
+        return dict(dict(node=node, name=node, to=to, wall=wall, **{'from': frm}), **kw)
+    auto = dict(name='auto_home', auto=True, owner_uid=2)
+    ev = [e('Sequence', 'IDLE', 'RUNNING', 1.0, uid=1), e('Home', 'IDLE', 'RUNNING', 1.0, **auto), e('LocateObjects', 'IDLE', 'RUNNING', 1.0, uid=2),
+          e('Home', 'RUNNING', 'SUCCESS', 3.0, skill='home', **auto), e('LocateObjects', 'RUNNING', 'SUCCESS', 4.0, uid=2)]
+    xml = '<root><BehaviorTree ID="M"><Sequence><LocateObjects box_pose="{b}"/><Home/></Sequence></BehaviorTree></root>'
+    (d / 'episodes' / 's00_A_vlm_bt.json').write_text(json.dumps(dict(success=True, details=dict(events=ev, tree_xml=xml))))
+    tl = get(api, '/api/episodes/r:s00_A_vlm_bt')['timeline']
+    assert [(a['owner'], a['to'], a['t_s']) for a in tl['tree']['auto_steps']] == [(1, 'RUNNING', 0.0), (1, 'SUCCESS', 2.0)]
+    assert next(i for i in tl['items'] if i['kind'] == 'skill')['tree_node'] == 1 and tl['tree']['nodes'][2]['result'] == ''
+    assert '    - automatic Home, added by the executor: ok' in text(api, '/api/episodes/r:s00_A_vlm_bt/digest.md')
 
 
 def test_failures_point_to_evidence(api):

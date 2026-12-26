@@ -229,20 +229,24 @@ function foldTree(tree, upto) {  // node states after the steps accepted by upto
       if (x.to === 'FAILURE' && x.failure_code) n.code = x.failure_code;
     } else if (x.to === 'IDLE' && x.from === 'RUNNING') n.result = 'HALTED';
   }
-  return {st, last};
+  const auto = {};  // automatic steps under the node that needed them, latest state of each
+  for (const x of tree.auto_steps || []) if (upto(x)) (auto[x.owner] ??= {})[x.name] = x;
+  return {st, last, auto};
 }
 function treeEl(tree, upto, here) {
-  const {st, last} = foldTree(tree, upto || (() => true));
+  const {st, last, auto} = foldTree(tree, upto || (() => true));
   const icon = {SUCCESS: '\u2713', FAILURE: '\u2715', RUNNING: '\u25B6', HALTED: '\u25A0', '': '\u00B7'};
   const word = {SUCCESS: 'succeeded', FAILURE: 'failed', RUNNING: 'running', HALTED: 'halted', '': 'never ran'};
   const draw = n => {
     const x = st[n.id], state = x.state === 'RUNNING' ? 'RUNNING' : x.result;
     const attrs = Object.entries(n.attrs).map(([k, v]) => `${k}=${v}`).join(' ');
+    const added = Object.values(auto[n.id] || {}).map(a => { const v = a.to === 'IDLE' ? 'HALTED' : a.to;
+      return h('li', {}, h('div', {class: `node ${v}`}, h('span', {class: 'icon', role: 'img', 'aria-label': word[v]}, icon[v]), h('span', {class: 'label'}, a.node), h('small', {}, 'automatic, added by the executor'), a.failure_code ? h('small', {class: 'err'}, a.failure_code) : null)); });
     const counts = x.ok + x.bad > 1 ? `${x.ok} ok, ${x.bad} failed` : '';
     return h('li', {}, h('div', {class: `node ${state || 'never'}${here && last === n.id ? ' here' : ''}`},
       h('span', {class: 'icon', role: 'img', 'aria-label': word[state]}, icon[state]), h('span', {class: 'label'}, h('b', {}, n.name), n.name !== n.node ? ` ${n.node}` : ''),
       counts ? h('small', {}, counts) : null, x.code ? h('small', {class: 'err'}, x.code) : null, attrs ? h('small', {class: 'mono'}, attrs) : null),
-    n.children.length ? h('ul', {}, n.children.map(c => draw(tree.nodes[c]))) : null);
+    n.children.length || added.length ? h('ul', {}, added, n.children.map(c => draw(tree.nodes[c]))) : null);
   };
   return h('ul', {class: 'tree'}, tree.nodes.filter(n => n.parent == null).map(draw));
 }
@@ -347,9 +351,11 @@ async function episodeView(id, alive) {
         if (i.infrastructure) nodes.push(h('p', {class: 'err'}, 'This code is an infrastructure problem, not a policy failure.'));
         if (i.failure_code === 'no_recording') nodes.push(h('p', {class: 'muted'}, 'Expected on the first drop in a new environment: nothing has been recorded yet.'));
         if (i.message) nodes.push(h('p', {class: BAD.includes(i.status) ? 'err' : ''}, i.message));
-        const show = Object.fromEntries(Object.entries(i).filter(([k, v]) => v != null && v !== '' && !['seq', 'kind', 'label', 'status', 'message', 'start_s', 'end_s', 'infrastructure', 'auto'].includes(k)));
+        const show = Object.fromEntries(Object.entries(i).filter(([k, v]) => v != null && v !== '' && !['seq', 'kind', 'label', 'status', 'message', 'start_s', 'end_s', 'infrastructure', 'auto', 'video_s'].includes(k)));
         nodes.push(h('pre', {}, JSON.stringify(show, null, 1)));
       }
+      const film = root.querySelector('video');
+      if (film && i.video_s != null) nodes.unshift(h('p', {}, h('button', {type: 'button', onclick: () => { film.currentTime = i.video_s; film.scrollIntoView({block: 'nearest'}); }}, `Show its end in the video (${num(i.video_s)} s)`)));
       if (alive() && detailFor === i) detail.replaceChildren(head, ...nodes);
     }
     function sync() {
@@ -395,7 +401,7 @@ async function episodeView(id, alive) {
         truth ? h('p', {class: 'muted'}, `In the box at the end (ground truth): ${truth.join(', ') || 'none'}.${cubes.some(c => !truth.includes(c)) ? ` Not boxed: ${cubes.filter(c => !truth.includes(c)).join(', ')}.` : ''}`) : null,
         r ? h('p', {class: 'muted'}, `Executor: ${r.success ? 'tree succeeded' : 'tree failed with ' + (r.failure_code || 'no code')}${r.infrastructure ? ' (infrastructure)' : ''}; ${r.looks ?? '?'} looks, ${r.skill_calls ?? '?'} skill calls; done ${r.done.join(', ') || 'none'}; failed at least once ${r.failed.join(', ') || 'none'}.${r.message ? ' ' + r.message : ''}${r.errors.length ? ' Errors: ' + r.errors.join('; ') : ''}`) : null),
       h('section', {}, h('h2', {}, 'Timeline'), lane, h('div', {class: 'scrub'}, prev, range, next, label),
-        h('p', {class: 'muted'}, 'Wall-clock seconds since the first logged entry. The simulation can run slower or faster than the clock, so bars here are not the simulated motion times above.'), tl.notes.map(n => h('p', {class: 'muted'}, n))),
+        h('p', {class: 'muted'}, `${tl.axis[0].toUpperCase()}${tl.axis.slice(1)}. The simulation can run slower or faster than the clock, so bars here are not the simulated motion times above.`), tl.notes.map(n => h('p', {class: 'muted'}, n))),
       h('div', {class: tree.nodes.length || tree.error ? 'cols' : ''},
         tree.nodes.length || tree.error ? h('section', {}, h('h2', {}, 'Behavior tree'), h('p', {class: 'muted'}, `This is ${tree.source}. `, tree.new_environment == null ? '' : tree.new_environment ? `Written in this episode (${tree.why || 'no reason logged'}). ` : 'Reused from an earlier run. ', treeWhen, '. A failed node is not always a fault: a fallback tries its next child, and a loop ends when its condition fails.'),
           tree.error ? h('p', {class: 'err'}, `Tree XML ${tree.error}`) : null, treeBox,
@@ -403,7 +409,7 @@ async function episodeView(id, alive) {
           h('details', {}, h('summary', {}, 'Tree XML'), h('pre', {}, String(tree.xml ?? '')))) : null,
         h('section', {}, h('h2', {}, 'Selected entry'), detail)),
       h('section', {}, h('div', {class: 'row spread filters'}, h('h2', {}, 'All entries'), tree.steps.length ? h('label', {}, allBox, 'Every tree node event') : null), table),
-      media ? h('section', {}, h('h2', {}, 'Video'), h('video', {controls: true, preload: 'metadata', src: media.src}), h('p', {class: 'muted'}, 'Plays in simulated time and starts before the first entry, so it is not aligned with the timeline.'))
+      media ? h('section', {}, h('h2', {}, 'Video'), h('video', {controls: true, preload: 'metadata', src: media.src}), h('p', {class: 'muted'}, tl.items.some(i => i.video_s != null) ? 'Plays in simulated time and starts before the episode. Select a skill or tree entry above to jump to it.' : 'Plays in simulated time and starts before the first entry, so it is not aligned with the timeline.'))
         : e.has_video ? h('section', {}, h('h2', {}, 'Video'), h('p', {class: 'muted'}, 'Left out of this export.')) : null,
       h('section', {}, h('h2', {}, 'Raw data'), d.trace ? lazy('Python traceback', async () => String(d.trace)) : null, lazy('Digest for language models', () => text(e.links.digest)),
         lazy('Scene, ground truth and policy details', async () => JSON.stringify({scene: d.scene, truth_start: d.truth_start, truth_end: d.truth_end, details: d.details}, null, 1)),

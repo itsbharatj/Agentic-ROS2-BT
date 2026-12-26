@@ -4,7 +4,7 @@ import random
 
 from .geometry import CUBE_NAMES
 
-REGION = (0.24, 0.44, -0.24, 0.08)
+REGION = (0.24, 0.39, -0.24, 0.08)  # beyond x = 0.39 the arm cannot reach the approach height
 MIN_SEP = 0.09
 BOX_HOME = (0.30, 0.27, 0.0)
 BOX_MOVED = (0.36, 0.23, 0.0)

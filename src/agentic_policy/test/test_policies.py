@@ -149,7 +149,8 @@ def test_main_is_resumable_and_reruns_infra_errors(tmp_path, monkeypatch, capsys
     real = io.execute
 
     def broken(*a):
-        real(*a)  # leaves a recording behind
+        for e in real(*a)['events'][:3]:  # leaves a recording behind; three events arrive, then the simulator dies
+            io.sub[2](type('Msg', (), dict(data=json.dumps(e))))
         raise ros_io.InfraError('sim died')
     io.execute = broken
     assert X.main() == 3 and not list((tmp_path / 'rec').iterdir())
@@ -160,3 +161,62 @@ def test_main_is_resumable_and_reruns_infra_errors(tmp_path, monkeypatch, capsys
     assert done == ['s00_A_vlm_bt.infra1', 's00_A_vlm_bt.json', 's00_A_vlm_only.json', 's01_B_vlm_only.json']
     first = json.loads((tmp_path / 'run' / 'episodes' / 's00_A_vlm_bt.json').read_text())
     assert first['details']['new_environment'] and first['success']
+    run = tmp_path / 'run'
+    lost = json.loads((run / 'episodes' / 's00_A_vlm_bt.infra1').read_text())
+    assert len((run / lost['bt_events_file']).read_text().splitlines()) == 3 and first['bt_events_file'] is None
+    ids = [json.loads(x)['attempt_id'] for x in (run / 'vlm' / 's00_A_vlm_bt' / 'calls.jsonl').read_text().splitlines()]
+    assert ids == [lost['attempt_id']] * lost['vlm_calls'] + [first['attempt_id']] * first['vlm_calls'] and len(set(ids)) == 2
+    for d in (lost, first):
+        assert d['episode_wall_start'] <= d['episode_wall_end']
+    assert first['episode_wall_end'] - first['episode_wall_start'] == pytest.approx(first['episode_wall_s'], abs=0.05)
+
+
+def test_skill_wall_times(tmp_path):
+    scenes, io, vlm, lib = setup(tmp_path)
+    ep = X.run_episode(io, io, vlm, scenes[0], 'vlm_only', lib)
+    times = [t for s in ep['details']['skills'] for t in (s['wall_start'], s['wall_end'])]
+    assert len(times) == 2 * ep['skill_calls'] and times == sorted(times)
+
+    def e(node, frm, to, wall, **kw):
+        return dict(node=node, name=kw.pop('name', node), to=to, wall=wall, **{'from': frm}, **kw)
+    ev = [e('PlaceAt', 'IDLE', 'RUNNING', 1.0, name='auto_put_back', auto=True), e('Approach', 'IDLE', 'RUNNING', 1.01),
+          e('PlaceAt', 'RUNNING', 'SUCCESS', 3.0, name='auto_put_back', auto=True, skill='place_at'),
+          e('Approach', 'RUNNING', 'SUCCESS', 5.0, skill='approach'), e('Approach', 'SUCCESS', 'IDLE', 5.0),
+          e('Carry', 'IDLE', 'FAILURE', 6.0, failure_code='not_holding'),
+          e('Home', 'IDLE', 'RUNNING', 7.0), e('Home', 'RUNNING', 'IDLE', 8.0, halted=True)]
+    got = [(s['skill'], s['wall_start'], s['wall_end']) for s in skills_from_events(ev)]
+    assert got == [('place_at', 1.0, 3.0), ('approach', 3.0, 5.0), ('carry', None, None), ('home', 7.0, 8.0)]
+
+
+def test_scenes_fit_the_reachable_region():
+    import math
+    from agentic_policy.geometry import CUBE_NAMES
+    for seed in range(300):
+        for s in build_scenes(seed):
+            pts = [c[:2] for c in s['cubes'].values()]
+            assert set(s['cubes']) == set(CUBE_NAMES)
+            assert all(0.24 <= x <= 0.39 and -0.24 <= y <= 0.08 for x, y in pts)
+            assert min(math.dist(p, q) for i, p in enumerate(pts) for q in pts[:i]) >= 0.0899
+
+
+def test_prompt_heights_are_reachable():
+    """The heights and distances told to vlm_only, checked against the arm's kinematics."""
+    import re
+    import sys
+    from pathlib import Path
+    sys.path.append(str(Path(__file__).resolve().parents[2] / 'yam_skills'))
+    ik_down = pytest.importorskip('yam_skills.kinematics').ik_down
+    told = re.search(r'arm\'s base axis.*?: (.*?)\. Beyond', policy_vlm_only.SYSTEM, re.S)[1]
+    pairs = [(float(r), float(z)) for r, z in re.findall(r'(0\.\d+) at (?:height )?(0\.\d+)', told)]
+    assert len(pairs) == 4
+    for r, z in pairs:
+        assert ik_down(r, 0, z, 0) and not ik_down(r + 0.015, 0, z, 0)
+    for x, y in [(0.39, -0.24), (0.39, 0.08), (0.24, -0.24), X.BOX_HOME[:2], X.BOX_MOVED[:2], (0.38, 0.24)]:
+        assert ik_down(x, y, 0.12, 0.3), (x, y)
+
+
+def test_video_info():
+    pytest.importorskip('rclpy')
+    from agentic_policy.video import FPS, Recorder
+    node = type('Node', (), dict(create_subscription=lambda *a: a, destroy_subscription=lambda *a: None))()
+    assert Recorder(node, 'x.mp4', '').info() == dict(video_first_frame_sim_t=None, video_first_frame_wall=None, video_frames=0, video_fps=FPS)

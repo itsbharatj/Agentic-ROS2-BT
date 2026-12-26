@@ -19,9 +19,9 @@ Work in progress. **There are no comparison results yet.**
 | Part | State |
 |---|---|
 | Behavior tree executor | Done; 54 tests pass against mock skills |
-| Policies, experiment runner, report | Done; 33 tests pass with a fake VLM |
-| Simulated YAM cell and skills | In progress; grasping and cube slip are being worked on |
-| Web console | Done; 56 tests pass on fake runs |
+| Policies, experiment runner, report | Done; 37 tests pass with a fake VLM |
+| Simulated YAM cell and skills | In progress; first scripted 4-cube scene works, wider testing under way |
+| Web console | Done; 61 tests pass on fake runs |
 | Policy comparison on the simulated arm | Not started |
 | LIBERO basket tasks | Planned, after the YAM comparison |
 

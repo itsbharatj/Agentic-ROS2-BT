@@ -19,7 +19,9 @@ if __name__ == '__main__':
 
 import cv2
 import numpy as np
+from agentic_policy import attempt as T
 from agentic_policy import experiment as X
+from agentic_policy import policy_vlm_only as O
 from agentic_policy import vlm as V
 from agentic_policy.library import Library
 from agentic_policy.scenes import build_scenes
@@ -81,6 +83,8 @@ class World(FakeIO):
         self.clock, self.rng, self.cache, self.grasp_script, self.uids = clock, rng, {}, [], []
         super().__init__(scene, rec_dir)
 
+    def publish(self, e): self.attempt.on_event(type('Msg', (), dict(data=json.dumps(e))))
+
     def sleep_sim(self, s): self.clock.sleep(s)
 
     def image(self):
@@ -108,6 +112,7 @@ class World(FakeIO):
             frm, state[id(n)] = state.get(id(n), 'IDLE'), to
             self.ev.append(dict({'node': n.tag, 'name': n.get('name', n.tag), 'from': frm, 'to': to, 't': self.clock.now - 1e9, 'wall': self.clock.now}, **kw))
             self.uids.append(ids[id(n)])
+            self.publish(self.ev[-1])
             return to == 'SUCCESS'
 
         def reset(n):
@@ -188,6 +193,7 @@ class World(FakeIO):
         self.ev.append(dict({'node': '_run', 'name': 'result', 'from': 'RUNNING', 'to': 'SUCCESS' if ok else 'FAILURE', 't': self.clock.now - 1e9,
                              'wall': self.clock.now}, success=ok, failure_code=code, message='' if ok else 'fake run stopped', looks=self.looks,
                             skill_calls=sum('skill' in e for e in self.ev), done=done, failed=failed))
+        self.publish(self.ev[-1])
         return dict(success=ok, failure_code=code, events=self.ev)
 
 
@@ -209,7 +215,9 @@ def make(run_dir, results=9):
     run_dir, clock, rng = Path(run_dir).resolve(), Clock(time.time() - 2400), random.Random(7)
     rec = run_dir / 'recordings'
     cfg = dict(seed=1, n_b=3, n_d=2, box_home=[0.30, 0.27, 0.0], box_moved=[0.36, 0.23, 0.0], actions_per_call=1, model='fake', fake=True)
-    saved, V.time, X.time = (V.time, X.time), clock, clock
+    saved, modules = time, (V, X, O, T)
+    for m in modules:
+        m.time = clock
     try:
         X.load_manifest(run_dir, cfg)
         (run_dir / 'episodes').mkdir(exist_ok=True)
@@ -218,6 +226,7 @@ def make(run_dir, results=9):
             path = X.episode_path(run_dir, scene, policy)
             for attempt in range(2):
                 io = World(scene, rec, clock, rng)
+                io.attempt = T.Attempt(path.stem, run_dir, f'{path.stem}-fake{attempt + 1}')
                 answer, n = perfect_vlm(io, trees=[TREE.replace('<Carry/>', '<Cary/>'), TREE] if k == 0 else [TREE]), []
 
                 def respond(purpose, prompt, png, answer=answer, n=n, k=k, attempt=attempt):
@@ -240,19 +249,25 @@ def make(run_dir, results=9):
                 io.grasp_script = ['', 'missed_grasp'] if k == 0 else []
                 vlm = V.FakeVLM(run_dir / 'vlm' / path.stem, respond)
                 snap = X.Snapshot(run_dir, rec)
-                snap.take(path)
+                snap.take(path, io.attempt.id)
+                vlm.attempt_id = io.attempt.id
                 os.utime(run_dir / 'before_episode' / 'episode', (clock.now, clock.now))
                 library = Library(run_dir / 'library', rec)
                 try:
-                    ep = X.run_episode(io, io, vlm, scene, policy, library, max_steps=12 if k == 5 else 60)
+                    ep = X.run_episode(io, io, vlm, scene, policy, library, max_steps=12 if k == 5 else 60, attempt=io.attempt)
                 except KeyboardInterrupt:
                     return run_dir
                 except V.VLMUnavailable as e:
+                    io.attempt.end()
                     snap.settle()
                     X.write_json(run_dir / 'episodes' / f'{path.stem}.infra{attempt + 1}', dict(
-                        policy=policy, phase=scene['phase'], error=str(e), trace=traceback.format_exc(), **vlm.totals()))
+                        policy=policy, phase=scene['phase'], error=str(e), trace=traceback.format_exc(), **vlm.totals(), **io.attempt.fields()))
                     clock.sleep(60)
                     continue
+                if k == 0:  # the fake video starts 2 s before the episode; simulated time is the clock minus 1e9
+                    ep.update(video_first_frame_sim_t=ep['episode_wall_start'] - 2 - 1e9, video_first_frame_wall=ep['episode_wall_start'] - 2,
+                              video_frames=20, video_fps=10)
+                io.attempt.close()
                 X.write_json(path, ep)
                 snap.settle()
                 if policy == 'vlm_bt':
@@ -262,7 +277,8 @@ def make(run_dir, results=9):
                 clock.sleep(20)
                 break
     finally:
-        V.time, X.time = saved
+        for m in modules:
+            m.time = saved
     return run_dir
 
 

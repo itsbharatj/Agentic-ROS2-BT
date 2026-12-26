@@ -76,6 +76,7 @@ class VLMClient:
         (self.log_dir / 'images').mkdir(parents=True, exist_ok=True)
         self.model, self.max_tries, self.timeout_s = model, max_tries, timeout_s
         self.budget = budget or PROCESS_BUDGET
+        self.attempt_id = None  # which try at the episode; copied into every record
         self.calls = []  # one record per attempt, including failed ones
 
     def ask(self, purpose, system, prompt, schema, image=None):
@@ -92,7 +93,7 @@ class VLMClient:
         text, error = prompt, ''
         for attempt in range(1, self.max_tries + 1):
             self.budget.take()
-            rec = dict(t=time.time(), purpose=purpose, attempt=attempt, retry=attempt > 1, model=self.model,
+            rec = dict(t=time.time(), attempt_id=self.attempt_id, purpose=purpose, attempt=attempt, retry=attempt > 1, model=self.model,
                        fake=self.fake, system=system, prompt=text, image=str(img_path) if img_path else None,
                        output=None, error='', wall_s=0.0, api_ms=None, tokens_in=0, tokens_out=0,
                        listed_cost_usd=0.0)

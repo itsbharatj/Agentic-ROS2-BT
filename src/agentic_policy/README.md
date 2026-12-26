@@ -42,6 +42,21 @@ Read this before comparing the policies.
 - vlm_bt uses the composite skills (approach, grasp, carry, place_at), vlm_only the primitives (move_to, set_gripper,
   home). The comparison therefore includes the skills' built-in checks, not only the use of a tree.
 
+## Log files
+One try at an episode is an *attempt*. `<run-dir>` holds `episodes/<episode>.json` (result) or `.infraN` (broken off),
+`vlm/<episode>/calls.jsonl` (all attempts of an episode, appended), `events/<attempt_id>.jsonl` and `videos/<episode>.mp4`.
+All `wall` times are Unix seconds of this machine.
+
+| Field | Where | Meaning |
+|---|---|---|
+| `attempt_id` | result, `.infraN`, every `calls.jsonl` record, `before_episode/attempt` while running | `<episode>-<UTC start>`. (`attempt` in `calls.jsonl` is something else: the try number within one VLM request.) |
+| `episode_wall_start`, `episode_wall_end` | result, `.infraN` | the span of `episode_wall_s`: from the policy's start, after reset, to its end. `null` in `.infraN` if it broke off before that |
+| `details.skills[].wall_start`, `.wall_end` | result | from sending the skill goal to its result, planning included. vlm_bt: taken from the executor's events, accurate to its tick; `null` if the leaf refused without calling a skill |
+| `video_first_frame_sim_t`, `video_first_frame_wall`, `video_frames`, `video_fps` | result, with `--video` | simulated time stamp and arrival time of the first frame. Position in the file = simulated time - first frame's |
+| `bt_events_file` | result, `.infraN` | path below the run directory of the attempt's `/bt/events`, one line per message, written as it arrives; `null` if there were none |
+
+A vlm_only attempt that breaks off keeps its VLM calls, but not its skill times.
+
 ## Library
 An environment is a box pose plus the number of unexpected objects. Box shift over 15 mm or turn over 10 degrees = new
 environment: its recordings are moved out of `recordings_dir`, and a new tree is planned. If the box moves during a run, the

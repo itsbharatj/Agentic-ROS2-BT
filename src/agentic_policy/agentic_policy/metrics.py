@@ -15,10 +15,26 @@ SKILL_OF_NODE = {'Home': 'home', 'Approach': 'approach', 'Grasp': 'grasp', 'Carr
 FINAL = ('SUCCESS', 'FAILURE')
 
 
+def skill_starts(events):
+    """{index of a skill's closing event: wall time the skill was sent}. Skills run one at a time, so a leaf that first
+    waited for an automatic step (put-back, home) starts when that step ended. Missing if the start was not logged."""
+    out, open_, last_end = {}, {}, None
+    for i, e in enumerate(events):
+        key, wall = (e.get('node'), e.get('name')), e.get('wall')
+        if e.get('to') == 'RUNNING':
+            open_[key] = wall
+        elif (e.get('skill') or SKILL_OF_NODE.get(e.get('node'))) in SKILL_OF_NODE.values() and e.get('from') == 'RUNNING':
+            t = open_.pop(key, None)
+            if t is not None and wall is not None:
+                out[i] = t if last_end is None else min(max(t, last_end), wall)
+            last_end = wall if wall is not None else last_end
+    return out
+
+
 def skills_from_events(events):
     """One record per skill call that ended. Times stay None if they were not reported (e.g. a halted skill)."""
-    out = []
-    for e in events:
+    out, starts = [], skill_starts(events)
+    for i, e in enumerate(events):
         if (e.get('skill') or SKILL_OF_NODE.get(e.get('node'))) not in SKILL_OF_NODE.values():
             continue
         halted = e.get('from') == 'RUNNING' and e.get('to') == 'IDLE'
@@ -29,7 +45,8 @@ def skills_from_events(events):
         out.append(dict(skill=e.get('skill') or SKILL_OF_NODE[e['node']], success=e['to'] == 'SUCCESS',
                         cube=e.get('cube'), failure_code='halted' if halted else code, auto=bool(e.get('auto')),
                         sim_duration=0.0 if refused else e.get('sim_duration'),  # refused: the arm was never asked to move
-                        plan_wall_s=0.0 if refused else e.get('plan_wall_s'), t=e.get('t')))
+                        plan_wall_s=0.0 if refused else e.get('plan_wall_s'), t=e.get('t'),
+                        wall_start=starts.get(i), wall_end=None if refused else e.get('wall')))
     return out
 
 

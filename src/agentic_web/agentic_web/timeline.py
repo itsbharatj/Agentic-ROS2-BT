@@ -2,7 +2,7 @@
 import xml.etree.ElementTree as ET
 from urllib.parse import quote
 
-from agentic_policy.metrics import FINAL, SKILL_OF_NODE
+from agentic_policy.metrics import FINAL, SKILL_OF_NODE, skill_starts
 
 from .store import INFRA, INFRA_CODES, as_dict, clean, dicts, num
 
@@ -110,9 +110,10 @@ def parse_tree(xml):
 def replay(nodes, events):
     """Assign each event to a tree node and fold the states.
 
-    Events carry only the node type and name, and unnamed nodes of one type share a name. Candidates are therefore
-    narrowed with the rules of BT.CPP: the state before must match, a node can only start under a running parent,
-    in turn, and ends after its children. A `uid` in the event (BT.CPP numbers nodes from 1 in XML order) settles it if it is logged.
+    The `uid` in an event (BT.CPP numbers nodes from 1 in XML order) names the node. Automatic steps are not nodes: they carry
+    `owner_uid`, see auto_steps(). Older logs have only the node type and name, and unnamed nodes of one type share a name;
+    there, candidates are narrowed with the rules of BT.CPP: the state before must match, a node can only start under a
+    running parent, in turn, and ends after its children.
     -> (steps [{event, node, from, to}], number of events that stayed ambiguous, events without a node)
     """
     state = ['IDLE'] * len(nodes)
@@ -167,6 +168,17 @@ def replay(nodes, events):
     return steps, ambiguous, unknown
 
 
+def auto_steps(nodes, events):
+    """Home and put-back moves the executor added by itself, with the tree node that needed them (owner_uid)."""
+    out = []
+    for k, e in enumerate(events):
+        uid = e.get('owner_uid')
+        if e.get('auto') and e.get('to') and isinstance(uid, int) and 1 <= uid <= len(nodes):
+            out.append(dict(event=k, owner=uid - 1, node=str(e.get('node') or ''), name=str(e.get('name') or ''), to=str(e['to']),
+                            **{'from': e.get('from')}, failure_code=str(e.get('failure_code') or '')))
+    return out
+
+
 def tree_view(run, ep, calls, d, live_events=None):
     details = as_dict(d.get('details'))
     xml, source = details.get('tree_xml'), 'the tree that was run'
@@ -179,7 +191,7 @@ def tree_view(run, ep, calls, d, live_events=None):
     nodes, error = parse_tree(xml)
     events = events_of(details) or live_events or []
     steps, ambiguous, unknown = replay(nodes, events)
-    return dict(source=source if xml else '', xml=xml, error=error, nodes=nodes, steps=steps, ambiguous_events=ambiguous,
+    return dict(source=source if xml else '', xml=xml, error=error, nodes=nodes, steps=steps, auto_steps=auto_steps(nodes, events), ambiguous_events=ambiguous,
                 unmatched_events=unknown, executed=bool(steps), environment=details.get('env_id'),
                 new_environment=details.get('new_environment'), why=details.get('why') or '',
                 plan_tries=dicts(details.get('plan_tries')), segments=dicts(details.get('segments')),
@@ -235,7 +247,7 @@ def _vlm_items(run, stem, calls, details):
 
 
 def _event_items(events):
-    out, open_ = [], {}
+    out, open_, starts = [], {}, skill_starts(events)
     keyed = any('skill' in e for e in events)  # the executor marks every finished skill with a "skill" key, exactly once
     for k, e in enumerate(events):
         if e.get('node') == '_run':
@@ -250,7 +262,7 @@ def _event_items(events):
         if skill in SKILLS and (to in FINAL or halted) and ('skill' in e or not keyed):
             code = str(e.get('failure_code') or '')
             out.append(dict(base, kind='skill', label=str(skill), status='ok' if to == 'SUCCESS' else 'halted' if halted else 'failed',
-                            start=open_.pop((node, name), None) or t, end=t, failure_code=code or ('halted' if halted else ''),
+                            start=starts.get(k, t), end=t, failure_code=code or ('halted' if halted else ''),
                             message=str(e.get('message') or ''), cube=e.get('cube'), sim_duration=num(e.get('sim_duration')),
                             plan_wall_s=num(e.get('plan_wall_s')), gripper_width=num(e.get('gripper_width')), auto=bool(e.get('auto'))))
         elif skill in SKILLS and not halted:
@@ -264,12 +276,20 @@ def _event_items(events):
     return out
 
 
+def _wall(r):
+    a, b = num(r.get('wall_start')), num(r.get('wall_end'))
+    ok = a is not None and b is not None
+    return dict(start=a if ok else None, end=b if ok else None, time_source='logged' if ok else 'unknown')
+
+
 def _step_items(calls, details, vlm_items):
-    """vlm_only: join VLM answers, steps and skill results by their order. Skill times are not logged: only bounds are known."""
+    """vlm_only: join VLM answers, steps and skill results by their order.
+
+    Logs from before skills had wall_start and wall_end give only bounds: the VLM calls before and after."""
     skills = dicts(details.get('skills'))
     steps = dicts(details.get('steps'))
     good = [(c, v) for c, v in zip(calls, vlm_items) if c.get('purpose') == 'step' and not c.get('error')]
-    out, si = [], 0
+    out, si, timed = [], 0, any(num(r.get('wall_start')) is not None for r in skills)
     pos = 0
     for k, (c, v) in enumerate(good):
         after = next((x['start'] for x in vlm_items if x['start'] is not None and v['start'] is not None and x['start'] > v['start']), None)
@@ -283,6 +303,8 @@ def _step_items(calls, details, vlm_items):
                         failure_code='', message=str(s.get('error') or ''), start=v['end'], end=after,
                         time_source='bounded' if v['end'] is not None and after is not None else 'unknown', call=v['call'], cube=None,
                         sim_duration=None, plan_wall_s=None, gripper_width=None)
+            if timed:  # an answer that moves nothing happens when it arrives
+                item.update(end=v['end'], time_source='logged' if v['end'] is not None else 'unknown')
             if s.get('error'):
                 item.update(status='rejected', failure_code='rejected')
             elif a.get('action') == 'done':
@@ -290,6 +312,8 @@ def _step_items(calls, details, vlm_items):
             elif si < len(skills):
                 r = skills[si]
                 si += 1
+                if timed:
+                    item.update(_wall(r))
                 item.update(status='ok' if r.get('success') else 'failed', failure_code=str(r.get('failure_code') or ''),
                             message=str(r.get('message') or ''),
                             **{x: num(r.get(x)) for x in ('sim_duration', 'plan_wall_s', 'gripper_width')})
@@ -305,8 +329,7 @@ def _step_items(calls, details, vlm_items):
     if not steps:
         for r in skills:
             out.append(dict(kind='skill', label=str(r.get('skill')), status='ok' if r.get('success') else 'failed',
-                            failure_code=str(r.get('failure_code') or ''), message=str(r.get('message') or ''), start=None, end=None,
-                            time_source='unknown', sim_duration=num(r.get('sim_duration')), plan_wall_s=num(r.get('plan_wall_s'))))
+                            failure_code=str(r.get('failure_code') or ''), message=str(r.get('message') or ''), **_wall(r), sim_duration=num(r.get('sim_duration')), plan_wall_s=num(r.get('plan_wall_s'))))
     return out
 
 
@@ -316,6 +339,8 @@ def build(run, ep, live_events=None):
     details = as_dict(d.get('details'))
     stem, calls = episode_calls(run, ep)
     vlm = _vlm_items(run, stem, calls, details)
+    if not details.get('events'):  # broken off or still running: the file written as the events arrived
+        live_events = events_of(dict(events=run.logged_events(ep))) or live_events
     events = events_of(details) or live_events or []
     items = vlm + _event_items(events) + ([] if events else _step_items(calls, details, vlm))
     # Items without a time go right after the item they followed in the log.
@@ -324,22 +349,29 @@ def build(run, ep, live_events=None):
     # An item is listed when it ended; a step that starts when its call ends must come after that call.
     order = {id(i): n for n, i in enumerate(items)}
     timed.sort(key=lambda i: (i['end'] if i['end'] is not None else i['start'], i['kind'] != 'vlm', order[id(i)]))
-    t0 = min((i['start'] for i in timed), default=None)
+    t0, began = min((i['start'] for i in timed), default=None), num(d.get('episode_wall_start'))
+    if began is not None and (t0 is None or began <= t0):
+        t0, axis = began, 'wall-clock seconds since the episode started'
+    else:
+        axis = 'wall-clock seconds since the first logged entry'
+    ended, frame0 = num(d.get('episode_wall_end')), num(d.get('video_first_frame_sim_t'))
     items = timed + untimed
     for n, i in enumerate(items):
         i['seq'] = n
+        if frame0 is not None and i.get('sim_t') is not None and i['sim_t'] >= frame0:
+            i['video_s'] = i['sim_t'] - frame0  # where it ended in the video, which plays in simulated time
         i['infrastructure'] = i.get('failure_code') in INFRA_CODES
         s, e = i.pop('start'), i.pop('end')
         i['start_s'] = None if s is None else s - t0
         i['end_s'] = None if s is None else (s if e is None else e) - t0
     tree = tree_view(run, ep, calls, d, live_events)
     seq = {i['event']: i for i in items if 'event' in i}
-    for s in tree['steps']:
+    for s in tree['steps'] + tree['auto_steps']:
         e = events[s['event']]
         w = num(e.get('wall'))
         s['t_s'] = None if w is None or t0 is None else w - t0
         if s['event'] in seq:
-            seq[s['event']]['tree_node'] = s['node']
+            seq[s['event']]['tree_node'] = s['owner'] if 'owner' in s else s['node']
     notes = []
     if untimed:
         notes.append(f'{len(untimed)} entries have no logged time; they are listed last, in log order.')
@@ -349,4 +381,4 @@ def build(run, ep, live_events=None):
         notes.append(f"{tree['ambiguous_events']} tree events fit more than one node (nodes without a unique name); the first match was used.")
     if any(e.get('name') == 'events_truncated' for e in events):
         notes.append('The executor stopped storing events at its limit; the tree timeline is incomplete.')
-    return clean(dict(t0=t0, axis='wall-clock seconds since the first logged entry', items=items, run_summary=run_summary(events), tree=tree, notes=notes))
+    return clean(dict(t0=t0, axis=axis, end_s=None if ended is None or t0 is None else ended - t0, items=items, run_summary=run_summary(events), tree=tree, notes=notes))

@@ -10,7 +10,7 @@ from .perception import locate
 from .vlm import VLMError, VLMUnavailable
 
 # Fingers slide along the axis perpendicular to yaw. Their pads sit this far from the grasp point when open.
-FINGER_OFFSET = 0.055
+FINGER_OFFSET = 0.0475  # half of the 0.075 opening plus half a finger
 CLEAR = 0.06
 
 
