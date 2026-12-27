@@ -14,23 +14,26 @@ into a box. The project compares two ways of doing it:
 
 ## Results
 
-Round 1, simulated YAM arm, 7 scenes, each run once by both policies with Claude Opus 5.6:
+Simulated YAM arm, Claude Opus 5.6. Each round is 7 new scenes, each run once by both policies. The grip fix below was made
+between the rounds, so they are shown separately.
 
-| | `vlm_bt` | `vlm_only` |
-|---|---|---|
-| Cubes boxed | 27 of 28 | **28 of 28** |
-| Scenes fully cleared | 6 of 7 | **7 of 7** |
-| Mean time per scene | **51 s** | 127 s |
-| Mean VLM calls per scene | **3.0** | 26.1 |
+| | Round 1 `vlm_bt` | Round 1 `vlm_only` | Round 2 `vlm_bt` | Round 2 `vlm_only` |
+|---|---|---|---|---|
+| Cubes boxed | 27 of 28 | 28 of 28 | 28 of 28 | 28 of 28 |
+| Mean time per scene | **51 s** | 127 s | **42 s** | 121 s |
+| Mean VLM calls per scene | **3.0** | 26.1 | **2.3** | 26.0 |
 
-![Time per scene](docs/results/round1/time.png)
+![Time per scene, round 2](docs/results/round2/time.png)
 
-- **The time saved is VLM thinking time.** The arm itself moved slightly longer with `vlm_bt` (24.7 s against 20.8 s).
-- **Replaying the drop did not make the drop faster:** 2.0 s replayed, 2.0 s planned. Motion planning is already quick here.
+- **The time saved is VLM thinking time.** The arm itself moves slightly longer with `vlm_bt` (25 s against 21 s).
+- **Replaying the drop does not make the drop faster:** 2.0 s replayed, 2.0 s planned. Motion planning is already quick here.
   The gain comes from not asking the VLM about each move.
-- **The one failure was in this project's code, not in the VLM's tree.** The grip direction ignored the box, so a finger
-  hit its wall, and every retry used the same grip. This was fixed after round 1; round 1 is reported unchanged.
-- The sample is small, so read the numbers as a first measurement. [Full tables](docs/results/round1/report.md).
+- **On success the two are about equal here.** The task is short and simple, and both nearly always finish it.
+- **The one missed cube, in round 1, was this project's code, not the VLM's tree.** The grip direction ignored the box, so a
+  finger hit its wall, and every retry used the same grip. Round 1 is reported unchanged.
+- **The policies differ in more than the tree.** `vlm_bt` also uses higher-level skills. A test that separates the two is
+  being built.
+- The samples are small. Full tables: [round 1](docs/results/round1/report.md), [round 2](docs/results/round2/report.md).
 
 ## Status
 
@@ -40,8 +43,9 @@ Round 1, simulated YAM arm, 7 scenes, each run once by both policies with Claude
 | Policies, experiment runner, report | Done; 39 tests pass with a fake VLM |
 | Simulated YAM cell and skills | Done; scripted run with known cube poses boxed 40 of 40 cubes over 10 scenes |
 | Web console | Done; 61 tests pass on fake runs |
-| Round 2, new scenes after the grip fix | Running |
+| Stress suite: long tasks with faults, safety, plan approval | In progress |
 | LIBERO basket tasks | In progress |
+| LIBERO-Pro 2.0 mid-task disturbances | Planned |
 
 ## How it works
 
