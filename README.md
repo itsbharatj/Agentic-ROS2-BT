@@ -31,19 +31,38 @@ between the rounds, so they are shown separately.
 - **On success the two are about equal here.** The task is short and simple, and both nearly always finish it.
 - **The one missed cube, in round 1, was this project's code, not the VLM's tree.** The grip direction ignored the box, so a
   finger hit its wall, and every retry used the same grip. Round 1 is reported unchanged.
-- **The policies differ in more than the tree.** `vlm_bt` also uses higher-level skills. A test that separates the two is
-  being built.
+- **The policies differ in more than the tree.** `vlm_bt` also uses higher-level skills. The stress suite below separates the two.
 - The samples are small. Full tables: [round 1](docs/results/round1/report.md), [round 2](docs/results/round2/report.md).
+
+### Stress suite: does a tree help on harder tasks?
+
+Eight cubes sorted into two boxes, with faults injected during the run. Here both policies use **the same skills**;
+`vlm_skills` asks the VLM before each one. Four scenes per row and policy.
+
+| Faults per run | Right box, tree | Right box, `vlm_skills` | Time, tree | Time, `vlm_skills` |
+|---|---|---|---|---|
+| 0 | 32 of 32 | 32 of 32 | **136 s** | 162 s |
+| 4 | 32 of 32 | 32 of 32 | **163 s** | 245 s |
+| 8 | 28 of 32 | **32 of 32** | **195 s** | 352 s |
+
+- **Reliability: the tree did not help, and at 8 faults it did worse.** When two cubes swapped places after the look, it put
+  them in the wrong boxes and still reported success, in 2 of 4 runs. By the rules fixed in advance this counts against the tree.
+- **Speed: the tree's lead grows with the number of faults,** because recovery is already written into it.
+- **Safety: the tree stops within 0.16 s of an intrusion, `vlm_skills` after 0.88 s.** With a stop below the policies both take
+  about 0.17 s, so that is where the stop belongs.
+- **Approval: the static checker found 10 of 12 independent defects,** below the 90% set in advance.
+
+[Results](docs/results/stress1/report.md), [protocol](docs/STRESS_SUITE.md).
 
 ## Status
 
 | Part | State |
 |---|---|
-| Behavior tree executor | Done; 54 tests pass against mock skills |
-| Policies, experiment runner, report | Done; 39 tests pass with a fake VLM |
+| Behavior tree executor | Done; 68 tests pass against mock skills |
+| Policies, experiment runner, report | Done; 64 tests pass with a fake VLM |
 | Simulated YAM cell and skills | Done; scripted run with known cube poses boxed 40 of 40 cubes over 10 scenes |
 | Web console | Done; 61 tests pass on fake runs |
-| Stress suite: long tasks with faults, safety, plan approval | In progress |
+| Stress suite: long tasks with faults, safety, plan approval | Done; first experiment, 48 runs |
 | LIBERO basket tasks | In progress |
 | LIBERO-Pro 2.0 mid-task disturbances | Planned |
 
