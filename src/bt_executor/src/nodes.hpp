@@ -11,8 +11,10 @@ template<> bt_executor::CubePose convertFromString(StringView str);
 
 namespace bt_executor
 {
-struct LeafDoc { std::string name, doc; bool uses_arm; };
-const std::vector<LeafDoc> & leafDocs();
+struct LeafDoc { std::string name, doc; bool uses_arm; bool extended = false; };
+std::vector<LeafDoc> leafDocs(bool extended);
+// Ports and nodes that only exist in the extended set.
+bool isExtendedPort(const std::string & node, const std::string & port);
 void registerLeaves(BT::BehaviorTreeFactory & factory, Runtime & rt);
 
 // Leaves expose what happened in their last tick; it is merged into their status-change event.

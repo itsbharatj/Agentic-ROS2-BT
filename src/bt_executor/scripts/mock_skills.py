@@ -43,13 +43,16 @@ class MockSkills(Node):
         if 'locate' not in omit:
             self.create_service(Locate, f'{ns}/agent/locate', self._locate, callback_group=group)
 
-    def reset(self, script=None, cubes=None, recordings=()):
+    def reset(self, script=None, cubes=None, recordings=(), boxes=None):
         """script: {skill or 'locate': list or callable}.
 
         A list is used up call by call; a callable gets the goal. Each item is '' (work normally),
-        a failure code, 'hang' (run until cancelled) or, for locate, 'fail' or a raw JSON string.
+        a failure code, 'hang' (run until cancelled), 'hang_released' (same, but the held cube is
+        already in the box) or, for locate, 'fail' or a raw JSON string.
+        boxes: {name: (x, y, yaw)}; then the look also reports "boxes".
         """
         with self.lock:
+            self.boxes, self.placed = dict(boxes or {}), {}
             self.script = dict(script or {})
             self.table = dict(CUBES if cubes is None else cubes)
             self.in_box, self.held, self.pose = [], None, 'unknown'
@@ -87,12 +90,16 @@ class MockSkills(Node):
                 self.violations.append(f'{skill} started while another skill was running')
             self.goals.append((skill, goal))
             code = self._scripted(skill, goal)
-        end = time.monotonic() + (60 if code == 'hang' else self.duration)
+        end = time.monotonic() + (60 if code.startswith('hang') else self.duration)
         while time.monotonic() < end and not gh.is_cancel_requested:
             time.sleep(0.005)
         with self.lock:
             if gh.is_cancel_requested:
-                code = 'aborted'
+                if code == 'hang_released':
+                    self.in_box.append(self.held)
+                    self.held = None
+                # like the real skills: grasp and place_at can go on from where the arm stopped
+                code, self.pose = 'aborted', {'grasp': 'above', 'place_at': 'carry'}.get(skill, 'stopped')
                 self.cancelled.append(skill)
             else:
                 code = self._apply(skill, goal, code)
@@ -115,6 +122,8 @@ class MockSkills(Node):
             self.table[self.held], self.held = CUBES[self.held], None
         if skill == 'replay' and not code and goal.recording not in self.recordings:
             code = 'no_recording'
+        if skill == 'replay' and not code and self.pose == 'stopped':
+            code, self.pose = 'bad_start', 'carry'  # place_at works from anywhere, so allow it next
         if code:
             if skill not in ('place_at', 'replay'):
                 self.pose = 'unknown'
@@ -143,7 +152,9 @@ class MockSkills(Node):
                 self.violations.append(f'{skill} with nothing held')
                 return 'place_failed'
             p = goal.target.position
-            if skill == 'replay' or math.hypot(p.x - BOX[0], p.y - BOX[1]) < 0.05:
+            hit = [n for n, b in self.boxes.items() if math.hypot(p.x - b[0], p.y - b[1]) < 0.05]
+            if skill == 'replay' or hit or math.hypot(p.x - BOX[0], p.y - BOX[1]) < 0.05:
+                self.placed[self.held] = hit[0] if hit else goal.recording
                 self.in_box.append(self.held)
             else:
                 self.table[self.held] = (p.x, p.y, 0.0)
@@ -153,7 +164,9 @@ class MockSkills(Node):
         return ''
 
     def objects(self):
-        return {'cubes': [dict(name=n, x=x, y=y, z=0.02, yaw=w)
+        extra = {'boxes': {n: dict(x=b[0], y=b[1], z=0.0, yaw=b[2]) for n, b in self.boxes.items()}} \
+            if self.boxes else {}
+        return {**extra, 'cubes': [dict(name=n, x=x, y=y, z=0.02, yaw=w)
                           for n, (x, y, w) in self.table.items()],
                 'box': dict(x=BOX[0], y=BOX[1], z=0.0, yaw=BOX[2]), 'in_box': list(self.in_box)}
 

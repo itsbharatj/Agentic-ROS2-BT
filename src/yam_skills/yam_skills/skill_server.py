@@ -11,7 +11,7 @@ import rclpy
 from agentic_bt_interfaces.action import Skill
 from control_msgs.action import FollowJointTrajectory
 from geometry_msgs.msg import Pose
-from moveit_msgs.msg import Constraints, JointConstraint, MoveItErrorCodes, RobotState
+from moveit_msgs.msg import CollisionObject, Constraints, JointConstraint, MoveItErrorCodes, RobotState
 from moveit_msgs.srv import ApplyPlanningScene, GetCartesianPath, GetMotionPlan
 from rclpy.action import ActionClient, ActionServer, CancelResponse
 from rclpy.callback_groups import MutuallyExclusiveCallbackGroup, ReentrantCallbackGroup
@@ -19,7 +19,9 @@ from rclpy.duration import Duration
 from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.time import Time
+from rcl_interfaces.msg import SetParametersResult
 from sensor_msgs.msg import JointState
+from std_msgs.msg import Bool, Int32
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
 from . import recording, scene
@@ -37,6 +39,7 @@ RIM = 0.08                                        # releases above this height a
 SAFE_Z = 0.10                                     # sideways moves start from at least this height
 SQUEEZE = 0.002                                   # hold target below the measured width; force is capped by the joint limit
 HELD = (0.030, 0.052)
+RESUME_S = 0.4                                    # time to get back to speed after a safety stop
 NAMES = ('home', 'approach', 'grasp', 'carry', 'place_at', 'replay', 'move_to', 'set_gripper')
 
 
@@ -47,10 +50,11 @@ class SkillError(Exception):
 
 
 class Run:
-    """Bookkeeping of one goal: planning time (wall and sim) and cancel state."""
+    """Bookkeeping of one goal: planning time (wall), planning and safety-stop time (sim), and cancel state."""
 
     def __init__(self, handle):
         self.handle, self.plan_wall, self.planning_sim = handle, 0.0, 0.0
+        self.paused = False                       # stood still for a safety stop at least once
 
 
 class SkillServer(Node):
@@ -61,6 +65,11 @@ class SkillServer(Node):
         self.acc = self.declare_parameter('acceleration_scaling', 0.8).value
         self.line_speed = self.declare_parameter('line_speed', 0.20).value
         box = self.declare_parameter('initial_box', [0.30, 0.27, 0.0]).value
+        # x, y, yaw of every box, one after the other; for cells with more than one
+        boxes = self.declare_parameter('initial_boxes', [float(v) for v in box]).value
+        # Stop the arm by itself during an intrusion and go on afterwards, below any policy. Simulation only: on a real
+        # robot this belongs in certified safety hardware, not in this node.
+        self.safety_stop = self.declare_parameter('safety_stop', False).value
         cb = ReentrantCallbackGroup()
         self.state, self.sim_now, self.fresh = {}, 0.0, threading.Condition()
         self.samples = None
@@ -70,7 +79,18 @@ class SkillServer(Node):
         self.plan_srv = self.create_client(GetMotionPlan, '/plan_kinematic_path', callback_group=cb)
         self.line_srv = self.create_client(GetCartesianPath, '/compute_cartesian_path', callback_group=cb)
         self.scene_srv = self.create_client(ApplyPlanningScene, '/apply_planning_scene', callback_group=cb)
-        self.box, self.scene_ready = tuple(box), False
+        self.boxes = [tuple(boxes[i:i + 3]) for i in range(0, len(boxes) - 2, 3)]
+        self.scene_ready, self.stale_boxes = False, []
+        self.add_on_set_parameters_callback(self.on_parameters)
+        self.intrusion = False
+        if self.safety_stop:
+            self.create_subscription(Bool, '/safety/intrusion', lambda m: setattr(self, 'intrusion', m.data), 10,
+                                     callback_group=MutuallyExclusiveCallbackGroup())
+        # Test equipment: the next n joint-space plans fail. Each one used is reported.
+        self.fail_plans = 0
+        self.create_subscription(Int32, '/sim/fail_plans', lambda m: setattr(self, 'fail_plans', m.data), 10,
+                                 callback_group=MutuallyExclusiveCallbackGroup())
+        self.failed_plan = self.create_publisher(Int32, '/sim/plan_failed', 10)
         self.holding = False                      # a cube was detected between the fingers
         self.attached = False                     # the planner's hand carries a cube
         self.opening_cmd = OPEN                   # last commanded opening
@@ -139,8 +159,28 @@ class SkillServer(Node):
             raise SkillError('no_plan', 'planning scene update was refused')
 
     def set_box(self, x, y, yaw):
-        self.box = (x, y, yaw)
-        self.apply_scene(scene.world_scene([scene.box_object(x, y, yaw)]))
+        """The box nearest to this place is here now."""
+        i = min(range(len(self.boxes)), key=lambda k: math.dist(self.boxes[k][:2], (x, y)))
+        self.boxes[i] = (x, y, yaw)
+        self.apply_scene(scene.world_scene([self.box_object(i)]))
+
+    def on_parameters(self, params):
+        """initial_boxes may change between episodes (another cell layout). The planner learns it before the next skill."""
+        for p in params:
+            if p.name == 'initial_boxes':
+                v = list(p.value)
+                if not v or len(v) % 3:
+                    return SetParametersResult(successful=False, reason='needs x, y, yaw for each box')
+                self.stale_boxes = [self.box_name(i) for i in range(len(self.boxes))]
+                self.boxes, self.scene_ready = [tuple(v[i:i + 3]) for i in range(0, len(v), 3)], False
+        return SetParametersResult(successful=True)
+
+    @staticmethod
+    def box_name(i):
+        return 'box' if i == 0 else f'box{i + 1}'
+
+    def box_object(self, i):
+        return scene.box_object(*self.boxes[i], name=self.box_name(i))
 
     def attach(self, below_tcp):
         self.apply_scene(scene.held_scene(below_tcp))
@@ -160,6 +200,10 @@ class SkillServer(Node):
 
     def plan_joints(self, start, goal):
         """Collision-checked joint move: Pilz PTP first (short and repeatable), RRTConnect if that is blocked."""
+        if self.fail_plans > 0:
+            self.fail_plans -= 1
+            self.failed_plan.publish(Int32(data=1))
+            raise SkillError('no_plan', 'no collision-free path (MoveIt code 99999)')
         req = GetMotionPlan.Request()
         r = req.motion_plan_request
         r.group_name, r.start_state = 'arm', self.start_state(start)
@@ -237,7 +281,65 @@ class SkillServer(Node):
     def move(self, run, traj):
         self.check_cancel(run)
         traj.header.stamp = Time().to_msg()
-        self.follow(run, self.arm, traj, 'arm controller')
+        if self.safety_stop:
+            self.play_guarded(run, traj)
+        else:
+            self.follow(run, self.arm, traj, 'arm controller')
+
+    # ---- safety stop below the policies --------------------------------------------------------------------------
+
+    def wait_clear(self, run):
+        """Hold still until the area is clear. Not counted as motion."""
+        t0 = self.sim_now
+        while self.intrusion:
+            run.paused = True
+            with self.fresh:
+                self.fresh.wait(0.02)
+            self.check_cancel(run)
+        run.planning_sim += self.sim_now - t0
+
+    def play_guarded(self, run, arm, hand=None, t_open=None):
+        """Run a trajectory (with the fingers on the same clock, if given); on intrusion stop both controllers, wait, and
+        run the rest. Returns whether a cube was held just before the fingers opened (None if they do not)."""
+        held = None
+        while True:
+            self.wait_clear(run)
+            t0 = self.sim_now + 0.05
+            stamp, handles = Time(nanoseconds=int(t0 * 1e9)).to_msg(), []
+            for client, traj, what in ((self.hand, hand, 'gripper controller'), (self.arm, arm, 'arm controller')):
+                if traj is not None:
+                    traj.header.stamp = stamp
+                    handles.append(self.wait(client.send_goal_async(FollowJointTrajectory.Goal(trajectory=traj)), 5, what))
+            if not all(h.accepted for h in handles):
+                self.stop([h for h in handles if h.accepted])
+                raise SkillError('aborted', 'a controller refused the trajectory')
+            fut, done = handles[-1].get_result_async(), threading.Event()
+            fut.add_done_callback(lambda _f, d=done: d.set())
+            end, wall = t0 + seconds(arm.points[-1]) + 3.0, time.monotonic() + 10 * seconds(arm.points[-1]) + 20
+            while not done.wait(0.005):
+                if t_open is not None and self.sim_now >= t0 + t_open - 0.02:
+                    held, t_open = self.held(), None
+                    self.holding, self.opening_cmd = False, 2 * hand.points[-1].positions[0]
+                if run.handle.is_cancel_requested or self.sim_now > end or time.monotonic() > wall:
+                    self.stop(handles)
+                    done.wait(1.0)
+                    self.check_cancel(run)
+                    raise SkillError('timeout', 'arm controller did not finish in time')
+                if self.intrusion:
+                    break
+            else:
+                r = fut.result().result
+                if r.error_code != FollowJointTrajectory.Result.SUCCESSFUL:
+                    raise SkillError('aborted', f'arm controller: error {r.error_code} {r.error_string}')
+                return held
+            ran, run.paused = max(0.0, self.sim_now - t0), True
+            self.stop(handles)
+            done.wait(1.0)
+            arm = rest_of(arm, ran)
+            if hand is not None:
+                hand = finger_trajectory([2 * hand.points[-1].positions[0]], [0.27]) if t_open is None else \
+                    shifted(hand, ran - RESUME_S / 2)
+                t_open = None if t_open is None else t_open - ran + RESUME_S / 2
 
     def grip(self, run, opening, seconds):
         self.opening_cmd = float(opening)
@@ -287,7 +389,12 @@ class SkillServer(Node):
                     raise SkillError('timeout', 'no joint states yet')
                 if not self.scene_ready:
                     with self.planning(run):
-                        self.apply_scene(scene.world_scene(scene.cell_objects() + [scene.box_object(*self.box)]))
+                        new = [self.box_name(i) for i in range(len(self.boxes))]
+                        gone = [n for n in self.stale_boxes if n not in new]
+                        if gone:
+                            self.apply_scene(scene.world_scene([CollisionObject(id=n, operation=CollisionObject.REMOVE) for n in gone]))
+                        self.stale_boxes = []
+                        self.apply_scene(scene.world_scene(scene.cell_objects() + [self.box_object(i) for i in range(len(self.boxes))]))
                     self.scene_ready = True
                 res.message = getattr(self, 'do_' + name)(run, handle.request) or 'ok'
                 res.success = True
@@ -445,6 +552,8 @@ class SkillServer(Node):
             raise SkillError('dropped', 'the cube was lost before the release point')
         if not opened:
             raise SkillError('place_failed', 'the gripper did not open')
+        if record and run.paused:
+            return 'placed; not recorded because of a safety stop'
         if req.record_as and not record:
             return 'placed; not recorded because the arm did not start at the carry pose'
         if record:
@@ -477,6 +586,12 @@ class SkillServer(Node):
             v = [0.0] * 6 if i in (0, len(times) - 1) else [(n - m) / (times[b] - times[a]) for m, n in zip(joints[a], joints[b])]
             arm.points.append(JointTrajectoryPoint(positions=q, velocities=v, time_from_start=Duration(seconds=t + 0.02).to_msg()))
         arm.header.stamp = start
+        if self.safety_stop:
+            g = None
+            if opens is not None:
+                g = finger_trajectory([gripper[0], gripper[opens]], [max(times[opens], 0.01) + 0.02, times[opens] + 0.27])
+            held = self.play_guarded(run, arm, g, None if opens is None else times[opens])
+            return self.after_replay(run, gripper, opens, carries, held if opens is not None else True)
         handles = []
         if opens is not None:
             # the recording holds the commanded target, which steps at the command; the fingers take 0.25 s, as when recorded
@@ -497,6 +612,9 @@ class SkillServer(Node):
             self.holding, self.opening_cmd = False, gripper[-1]
         for h, what in handles:
             self.await_handle(run, h, times[-1] + 0.2, what, also=[o for o, _ in handles if o is not h])
+        self.after_replay(run, gripper, opens, carries, held)
+
+    def after_replay(self, run, gripper, opens, carries, held):
         if opens is not None:
             self.detach()
         if carries and not held:
@@ -513,9 +631,10 @@ class SkillServer(Node):
 
     def do_move_to(self, run, req):
         x, y, z, yaw = self.target(req)
-        q = self.joints()
-        now, tilt = fk_down(q)[3:]
         with self.planning(run):
+            # value > 0: lift straight up to that height first
+            q, lift = self.raised(run, req.value) if req.value > 0 else (self.joints(), None)
+            now, tilt = fk_down(q)[3:]
             path = None
             if tilt < 0.05:                       # from a tool-down pose: straight line
                 turn = wrap(2 * (yaw - now)) / 2
@@ -529,6 +648,8 @@ class SkillServer(Node):
                     raise SkillError('no_plan', f'({x:.3f}, {y:.3f}, {z:.3f}) is out of reach')
                 path = self.plan_joints(q, goal)
         was_held = self.held()
+        if lift:
+            self.move(run, lift)
         self.move(run, path)
         if was_held and not self.held():
             raise SkillError('dropped', 'the cube was lost during the move')
@@ -558,6 +679,31 @@ class _Planning:
     def __exit__(self, *_):
         self.run.plan_wall += time.monotonic() - self.wall
         self.run.planning_sim += self.s.sim_now - self.sim
+
+
+def seconds(point):
+    return point.time_from_start.sec + point.time_from_start.nanosec * 1e-9
+
+
+def rest_of(traj, ran):
+    """What is left of an arm trajectory stopped after `ran` seconds. The arm stands near the point at `ran`; it gets
+    RESUME_S to reach the speed of the point half that time further on, which is what constant acceleration needs."""
+    pts = traj.points
+    i = next((k for k, p in enumerate(pts) if seconds(p) >= ran + RESUME_S / 2), len(pts) - 1)
+    out, t_i = JointTrajectory(joint_names=traj.joint_names), seconds(pts[i])
+    for p in pts[i:]:
+        out.points.append(JointTrajectoryPoint(positions=p.positions, velocities=p.velocities,
+                                               time_from_start=Duration(seconds=seconds(p) - t_i + RESUME_S).to_msg()))
+    return out
+
+
+def shifted(traj, by):
+    """The same trajectory, starting `by` seconds later in it. Points already passed are dropped."""
+    out = JointTrajectory(joint_names=traj.joint_names)
+    for p in traj.points:
+        if seconds(p) - by > 0.02:
+            out.points.append(JointTrajectoryPoint(positions=p.positions, time_from_start=Duration(seconds=seconds(p) - by).to_msg()))
+    return out
 
 
 def finger_trajectory(openings, times):

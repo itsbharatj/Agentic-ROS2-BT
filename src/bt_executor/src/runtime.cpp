@@ -7,6 +7,7 @@ namespace bt_executor
 namespace
 {
 constexpr size_t kMaxStoredEvents = 20000;
+constexpr double kSensorMaxAge = 1.0;  // seconds without a message until the sensor counts as dead
 constexpr double kOpenWidth = 0.065;  // wider than the diagonal of a 0.04 cube: nothing is held
 double since(SteadyClock::time_point t)
 {
@@ -118,9 +119,18 @@ SkillResult SkillCall::result()
 }
 
 // ---- Runtime
-Runtime::Runtime(rclcpp::Node & n, const std::string & ns, const std::string & locate_service)
-: node(n), log(n.get_logger())
+Runtime::Runtime(rclcpp::Node & n, const std::string & ns, const std::string & locate_service,
+  bool ext)
+: node(n), log(n.get_logger()), extended(ext)
 {
+  if (extended) {
+    clients["move_to"] = rclcpp_action::create_client<Skill>(&n, ns + "/move_to");
+    intrusion_sub_ = n.create_subscription<std_msgs::msg::Bool>("/safety/intrusion", 10,
+        [this](const std_msgs::msg::Bool & m) {
+          intruded_ = m.data;
+          heard_ns_ = SteadyClock::now().time_since_epoch().count();
+        });
+  }
   for (const char * s : {"home", "approach", "grasp", "carry", "place_at", "replay"}) {
     clients[s] = rclcpp_action::create_client<Skill>(&n, ns + "/" + s);
   }
@@ -133,6 +143,8 @@ void Runtime::beginRun(const Limits & l)
   limits = l;
   queue.clear();
   box.reset();
+  boxes.clear();
+  paused = false;
   done.clear();
   failed.clear();
   looks = skill_calls = 0;
@@ -187,6 +199,14 @@ void Runtime::touch()
   std::lock_guard lk(abort_m_);
   last_activity_ = SteadyClock::now();
 }
+
+bool Runtime::sensorAlive() const
+{
+  const int64_t t = heard_ns_;
+  return t != 0 && since(SteadyClock::time_point(SteadyClock::duration(t))) < kSensorMaxAge;
+}
+
+bool Runtime::areaClear() const {return sensorAlive() && !intruded_;}
 
 void Runtime::event(json e)
 {
@@ -248,12 +268,16 @@ void SkillRunner::start(const std::string & skill, const Skill::Goal & goal)
   skill_ = skill;
   goal_ = goal;
   call_.reset();
+  released_.reset();
+  spent_sim_ = spent_plan_ = 0;
   enter(Phase::WaitPrevious);
 }
 
 std::optional<SkillResult> SkillRunner::finish(SkillResult r)
 {
   phase_ = Phase::Idle;
+  r.sim_duration += spent_sim_;
+  r.plan_wall_s += spent_plan_;
   rt_.skillFinished(skill_, r);
   if (!r.success) {
     RCLCPP_WARN(rt_.log, "skill %s failed: %s (%s)", skill_.c_str(), r.code.c_str(),
@@ -265,6 +289,7 @@ std::optional<SkillResult> SkillRunner::finish(SkillResult r)
 std::optional<SkillResult> SkillRunner::poll()
 {
   if (phase_ == Phase::Idle) return std::nullopt;
+  if (rt_.paused || phase_ == Phase::Pausing || phase_ == Phase::Paused) return pollPaused();
   rt_.touch();
   if (phase_ == Phase::WaitPrevious) {
     if (!rt_.callsDone()) {
@@ -312,6 +337,42 @@ std::optional<SkillResult> SkillRunner::poll()
     rt_.abort("timeout", "skill '" + skill_ + "' timed out and did not confirm the cancel");
     return finish({false, "timeout", "timed out, cancel not confirmed", 0, 0, 0});
   }
+  return std::nullopt;
+}
+
+// Returns a result only if the skill had ended by itself before the stop reached it.
+std::optional<SkillResult> SkillRunner::pollPaused()
+{
+  if (phase_ == Phase::WaitPrevious || phase_ == Phase::WaitServer) {
+    enter(Phase::Paused);  // nothing was sent yet
+  } else if (phase_ == Phase::Running) {
+    call_->cancel();
+    enter(Phase::Pausing);
+  }
+  if (phase_ == Phase::Pausing) {
+    call_->poll();
+    if (!call_->done()) {
+      if (elapsed() < rt_.limits.cancel_grace_s) return std::nullopt;
+      rt_.abort("cancel_unconfirmed", "skill '" + skill_ + "' did not stop when the area was entered");
+      return finish({false, "aborted", "did not stop when the area was entered", 0, 0, 0});
+    }
+    auto r = call_->result();
+    if (r.success || r.code != "aborted") return finish(r);
+    if ((skill_ == "place_at" || skill_ == "replay") && r.gripper_width > kOpenWidth) {
+      // The cube was let go before the stop; only the way back is missing, and nothing needs it.
+      r.success = true;
+      r.code.clear();
+      r.message = "stopped after the release; the return move was left out";
+      released_ = r;
+    } else {
+      spent_sim_ += r.sim_duration;
+      spent_plan_ += r.plan_wall_s;
+    }
+    enter(Phase::Paused);
+  }
+  if (rt_.paused) return std::nullopt;
+  if (released_) return finish(*released_);
+  enter(Phase::WaitPrevious);
   return std::nullopt;
 }
 

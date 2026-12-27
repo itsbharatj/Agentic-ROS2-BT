@@ -30,5 +30,7 @@ if(BUILD_TESTING)
   find_package(ament_cmake_pytest REQUIRED)
   ament_add_pytest_test(test_bt_executor test/test_bt_executor.py TIMEOUT 180
     ENV BT_EXECUTOR_BIN=$<TARGET_FILE:bt_executor>)
+  ament_add_pytest_test(test_extended test/test_extended.py TIMEOUT 180
+    ENV BT_EXECUTOR_BIN=$<TARGET_FILE:bt_executor>)
 endif()
 ament_package()

@@ -39,10 +39,10 @@ def cell_objects():
     return [_object('table', [((1.10, 1.20, 0.05), (0.22, 0.02, -0.026))]), _object('enclosure', posts + walls)]
 
 
-def box_object(x, y, yaw):
+def box_object(x, y, yaw, name='box'):
     a, t, h = 0.18, 0.005, 0.08
     o = a / 2 + t / 2
-    return _object('box', [((t, a + 2 * t, h), (o, 0, h / 2)), ((t, a + 2 * t, h), (-o, 0, h / 2)),
+    return _object(name, [((t, a + 2 * t, h), (o, 0, h / 2)), ((t, a + 2 * t, h), (-o, 0, h / 2)),
                            ((a, t, h), (0, o, h / 2)), ((a, t, h), (0, -o, h / 2)),
                            ((a, 0.10, 0.034), (0, 0, 0.017))], pose=(x, y, yaw))
 

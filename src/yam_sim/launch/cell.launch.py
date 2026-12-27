@@ -18,6 +18,8 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument('recordings_dir', default_value='recordings', description='folder of recorded segments'),
         DeclareLaunchArgument('scene_cam', default_value='true', description='render the angled video camera'),
-        include('yam_sim', 'sim.launch.py', 'scene_cam'),
-        include('yam_skills', 'skills.launch.py', 'recordings_dir'),
+        DeclareLaunchArgument('stress', default_value='false', description='8 cubes and 2 boxes'),
+        DeclareLaunchArgument('safety_stop', default_value='false', description='the skill server stops during an intrusion'),
+        include('yam_sim', 'sim.launch.py', 'scene_cam', 'stress'),
+        include('yam_skills', 'skills.launch.py', 'recordings_dir', 'stress', 'safety_stop'),
     ])

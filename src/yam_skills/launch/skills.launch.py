@@ -33,14 +33,20 @@ def setup(context):
         'use_sim_time': True,
     }
     recordings = os.path.abspath(os.path.expanduser(LaunchConfiguration('recordings_dir').perform(context)))
+    extra = {}
+    if LaunchConfiguration('stress').perform(context).lower() == 'true':
+        extra['initial_boxes'] = [0.28, 0.30, 0.0, 0.28, -0.27, 0.0]
+    extra['safety_stop'] = LaunchConfiguration('safety_stop').perform(context).lower() == 'true'
     return [
         Node(package='moveit_ros_move_group', executable='move_group', output='log', parameters=[moveit]),
-        Node(package='yam_skills', executable='skill_server', output='screen', parameters=[{'recordings_dir': recordings}]),
+        Node(package='yam_skills', executable='skill_server', output='screen', parameters=[{'recordings_dir': recordings, **extra}]),
     ]
 
 
 def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument('recordings_dir', default_value='recordings', description='folder of recorded segments'),
+        DeclareLaunchArgument('stress', default_value='false', description='cell with two boxes'),
+        DeclareLaunchArgument('safety_stop', default_value='false', description='the skill server stops during an intrusion'),
         OpaqueFunction(function=setup),
     ])
