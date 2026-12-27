@@ -102,9 +102,9 @@ def lint(plan):
     return errors
 
 
-def make_plan(vlm, image, nodes_json, validate, max_looks):
+def make_plan(vlm, image, nodes_json, validate, max_looks, plan_prompt=PLAN_PROMPT):
     """validate(xml) -> (ok, errors). Returns (Plan, tries). Raises PlanningFailed; there is no fallback tree."""
-    base = PLAN_PROMPT.format(nodes=without_example(nodes_json), max_looks=max_looks)
+    base = plan_prompt.format(nodes=without_example(nodes_json), max_looks=max_looks)
     prompt, log = base, []
     for attempt in range(1, MAX_PLAN_TRIES + 1):
         try:

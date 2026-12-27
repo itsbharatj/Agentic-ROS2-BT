@@ -1,6 +1,7 @@
 """vlm_only: the VLM picks every motion from the current image, the arm state and the step history."""
 import math
 import time
+from types import SimpleNamespace
 from typing import List, Literal, Optional
 
 from pydantic import Field, create_model
@@ -90,7 +91,7 @@ def describe_state(tip, cam, width, last):
 
 
 def resolve(a, tip, cam):
-    """Action -> move_to target (x, y, z, yaw). Raises ValueError with a message meant for the VLM."""
+    """Action -> move_to target (x, y, z, yaw) and a note for the history. Raises ValueError with a message meant for the VLM."""
     if a.height_m is None:
         raise ValueError('move_to needs height_m')
     if not Z_MIN <= a.height_m <= Z_MAX:
@@ -100,24 +101,32 @@ def resolve(a, tip, cam):
     z = PLANES[a.pixel_plane]
     x, y = cam.to_world(*a.target_pixel, z) if a.target_pixel is not None else tip[:2]
     yaw = wrap180(cam.edge_yaw(*a.edge_pixels, PLANES['cube_top'])) if a.edge_pixels is not None else tip[3]
-    return x, y, a.height_m, yaw
+    return x, y, a.height_m, yaw, f'pixel {a.target_pixel}'
 
 
-def run(io, vlm, max_steps=MAX_STEPS, actions_per_call=1):
-    out = dict(claimed_success=False, failure='step_limit', skills=[], steps=[], actions_per_call=actions_per_call)
-    schema = step_schema(actions_per_call)
-    cam = io.camera()
-    n = 'ONE action' if actions_per_call == 1 else f'1 to {actions_per_call} actions, run in order without a new image between them'
+def system_prompt(cam, n, steps):
     base = cam.to_pixel(0, 0, 0)
-    system = SYSTEM.format(n=n, w=cam.width, h=cam.height, ppm=cam.fx / cam.position[2] / 100, steps=max_steps, bu=base[0], bv=base[1])
+    return SYSTEM.format(n=n, w=cam.width, h=cam.height, ppm=cam.fx / cam.position[2] / 100, steps=steps, bu=base[0], bv=base[1])
+
+
+# What this policy needs to know about a task; basket.BasketTask is the other one.
+CUBES = SimpleNamespace(step_schema=step_schema, system=system_prompt, describe_state=describe_state, resolve=resolve)
+
+
+def run(io, vlm, max_steps=MAX_STEPS, actions_per_call=1, task=None):
+    out = dict(claimed_success=False, failure='step_limit', skills=[], steps=[], actions_per_call=actions_per_call)
+    task = task or CUBES
+    schema = task.step_schema(actions_per_call)
+    n = 'ONE action' if actions_per_call == 1 else f'1 to {actions_per_call} actions, run in order without a new image between them'
     notes, history, last, i = 'none yet', [], 'home (ok)', 0
     while i < max_steps:
         io.status(f'step {i + 1}: VLM is choosing')
-        state = describe_state(io.tip_pose(), cam, io.gripper_width(), last)
+        image, cam = io.image(), io.camera()  # the camera may be on the hand, so its pose belongs to this image
+        state = task.describe_state(io.tip_pose(), cam, io.gripper_width(), last)
         prompt = PROMPT.format(i=i + 1, steps=max_steps, state=state, notes=notes, n=n,
                                history='\n'.join(history) or 'nothing yet')
         try:
-            step, _ = vlm.ask('step', system, prompt, schema, io.image())
+            step, _ = vlm.ask('step', task.system(cam, n, max_steps), prompt, schema, image)
         except VLMUnavailable:
             raise
         except VLMError as e:
@@ -133,9 +142,9 @@ def run(io, vlm, max_steps=MAX_STEPS, actions_per_call=1):
                 return dict(out, claimed_success=True, failure='')
             try:
                 if a.action == 'move_to':
-                    x, y, z, yaw = resolve(a, io.tip_pose(), cam)
+                    x, y, z, yaw, note = task.resolve(a, io.tip_pose(), cam)
                     rec['target'] = [x, y, z, yaw]
-                    what = f'move_to x={x:.3f} y={y:.3f} height={z:.3f} yaw={math.degrees(yaw):.0f} (pixel {a.target_pixel})'
+                    what = f'move_to x={x:.3f} y={y:.3f} height={z:.3f} yaw={math.degrees(yaw):.0f} ({note})'
                     call = dict(name='move_to', x=x, y=y, z=z, yaw=yaw)
                 elif a.action == 'set_gripper':
                     if a.opening_m is None or not 0 <= a.opening_m <= 0.09:

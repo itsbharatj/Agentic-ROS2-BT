@@ -51,7 +51,7 @@ def load_manifest(run_dir, cfg):
     return m
 
 
-def run_episode(io, referee, vlm, scene, policy, library, actions_per_call=1, max_steps=policy_vlm_only.MAX_STEPS,
+def run_episode(io, referee, vlm, scene, policy, library, actions_per_call=1, max_steps=policy_vlm_only.MAX_STEPS, task=None,
                 attempt=None):
     """InfraError and VLMUnavailable pass through: such an episode is not a result."""
     r = io.skill('home')  # drops whatever the last episode left in the gripper, before the reset
@@ -66,9 +66,9 @@ def run_episode(io, referee, vlm, scene, policy, library, actions_per_call=1, ma
         attempt.start()
     since, t0 = len(vlm.calls), time.monotonic()
     if policy == 'vlm_bt':
-        out = policy_vlm_bt.run(io, vlm, library)
+        out = policy_vlm_bt.run(io, vlm, library, task=task)
     else:
-        out = policy_vlm_only.run(io, vlm, max_steps=max_steps, actions_per_call=actions_per_call)
+        out = policy_vlm_only.run(io, vlm, max_steps=max_steps, actions_per_call=actions_per_call, task=task)
     wall = time.monotonic() - t0
     if attempt:
         attempt.end()
@@ -117,25 +117,36 @@ def infra_error():
     return InfraError
 
 
-def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+def add_common_arguments(ap):
     ap.add_argument('--run-dir', type=Path, required=True)
     ap.add_argument('--recordings-dir', type=Path, required=True, help='same path as the skill server parameter')
-    ap.add_argument('--seed', type=int, default=1)
-    ap.add_argument('--n-b', type=int, default=3)
-    ap.add_argument('--n-d', type=int, default=2)
-    ap.add_argument('--box-home', type=float, nargs=3, default=BOX_HOME)
-    ap.add_argument('--box-moved', type=float, nargs=3, default=BOX_MOVED)
     ap.add_argument('--actions-per-call', type=int, default=1, help='vlm_only; more than 1 changes the baseline, so say so')
     ap.add_argument('--model', default=DEFAULT_MODEL)
     ap.add_argument('--max-episodes', type=int, default=1, help='episodes to run in this invocation')
     ap.add_argument('--call-cap', type=int, default=DEFAULT_CAP, help='real VLM calls allowed in this process')
     ap.add_argument('--video', action='store_true')
     ap.add_argument('--list', action='store_true', help='show progress and exit')
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    add_common_arguments(ap)
+    ap.add_argument('--seed', type=int, default=1)
+    ap.add_argument('--n-b', type=int, default=3)
+    ap.add_argument('--n-d', type=int, default=2)
+    ap.add_argument('--box-home', type=float, nargs=3, default=BOX_HOME)
+    ap.add_argument('--box-moved', type=float, nargs=3, default=BOX_MOVED)
     a = ap.parse_args()
-    cfg = dict(seed=a.seed, n_b=a.n_b, n_d=a.n_d, box_home=list(a.box_home), box_moved=list(a.box_moved),
-               actions_per_call=a.actions_per_call, model=a.model, recordings_dir=str(a.recordings_dir.resolve()))
-    m = load_manifest(a.run_dir, cfg)
+    return run_schedule(a, load_manifest(a.run_dir, make_config(a)))
+
+
+def make_config(a):
+    return dict(seed=a.seed, n_b=a.n_b, n_d=a.n_d, box_home=list(a.box_home), box_moved=list(a.box_moved),
+                actions_per_call=a.actions_per_call, model=a.model, recordings_dir=str(a.recordings_dir.resolve()))
+
+
+def run_schedule(a, m, open_ros=None, make_referee=None, task_of=lambda scene: None):
+    """Run what is left of a manifest's scenes. The last three arguments are for another cell (see libero_bridge)."""
     Snapshot(a.run_dir, a.recordings_dir).settle()  # after a killed run
     (a.run_dir / 'episodes').mkdir(exist_ok=True)
     plan = schedule(m['scenes'])
@@ -150,8 +161,8 @@ def main():
 
     from .ros_io import InfraError, Referee, Ros
     budget = CallBudget(a.call_cap)
-    with Ros() as io:
-        referee = Referee(io)
+    with (open_ros or Ros)() as io:
+        referee = (make_referee or Referee)(io)
         for scene, policy in todo[:a.max_episodes]:
             path = episode_path(a.run_dir, scene, policy)
             vlm = VLMClient(a.run_dir / 'vlm' / path.stem, model=a.model, budget=budget)
@@ -166,7 +177,7 @@ def main():
                 if a.video:
                     from .video import Recorder
                     rec = Recorder(io, a.run_dir / 'videos' / f'{path.stem}.mp4', path.stem)
-                ep = run_episode(io, referee, vlm, scene, policy, library, a.actions_per_call, attempt=attempt)
+                ep = run_episode(io, referee, vlm, scene, policy, library, a.actions_per_call, task=task_of(scene), attempt=attempt)
             except (InfraError, VLMUnavailable) as e:
                 # Kept for the report, but not a result: the next invocation runs the episode again.
                 if attempt.wall_start and not attempt.wall_end:

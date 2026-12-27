@@ -1,6 +1,7 @@
 """vlm_bt: the VLM writes the tree once per environment; the tree and its recordings are reused afterwards."""
 import math
 import threading
+from types import SimpleNamespace
 
 from . import planner
 
@@ -38,10 +39,17 @@ def choose_yaw(cube, others, box=None, other_axis=False):
     return second if other_axis else first
 
 
+# What this policy needs to know about a task; basket.BasketTask is the other one.
+CUBES = SimpleNamespace(
+    locate=locate, plan_prompt=lambda view, cube_prompt: cube_prompt,
+    grasp=lambda cube, others, box, other_axis: dict(cube, yaw=choose_yaw(cube, others, box, other_axis=other_axis)))
+
+
 class LocateService:
     """Backs /agent/locate during one episode."""
 
-    def __init__(self, io, vlm, library, max_looks):
+    def __init__(self, io, vlm, library, max_looks, task=None):
+        self.task = task or CUBES
         self.io, self.vlm, self.library, self.max_looks = io, vlm, library, max_looks
         self.primed, self.looks, self.log, self.vlm_error = None, 0, [], ''
         self.unavailable = None
@@ -49,7 +57,7 @@ class LocateService:
         self.lock = threading.Lock()
 
     def look(self):
-        found, _, _ = locate(self.vlm, self.io.image(), self.io.camera())
+        found, _, _ = self.task.locate(self.vlm, self.io.image(), self.io.camera())
         self.looks += 1
         self.log.append(found)
         return found
@@ -74,6 +82,8 @@ class LocateService:
                     return False, dict(error=self.vlm_error)
                 if found['box'] is None:
                     return False, dict(error='no box seen', problems=found['problems'])
+                if found.get('error'):
+                    return False, dict(error=found['error'], problems=found['problems'])
                 sig = signature(found['box'], found['unexpected_objects'])
                 why = self.library.why_not_active(sig)
                 if why:
@@ -84,16 +94,16 @@ class LocateService:
                 x, y, n = self.offered.get(c['name'], (c['x'], c['y'], 0))
                 n = n if math.dist((x, y), (c['x'], c['y'])) < SAME_PLACE else 0
                 self.offered[c['name']] = (c['x'], c['y'], n + 1)
-                yaw = choose_yaw(c, [o for o in found['cubes'] if o is not c], found['box'], other_axis=n % 2 == 1)
-                cubes.append(dict(c, yaw=yaw))
+                others = [o for o in found['cubes'] if o is not c] + found.get('others', [])
+                cubes.append(self.task.grasp(c, others, found['box'], n % 2 == 1))
             return True, dict(cubes=cubes, box=found['box'], in_box=found['in_box'])
 
 
-def run(io, vlm, library, max_looks=6, timeout_s=1800.0):
+def run(io, vlm, library, max_looks=6, timeout_s=1800.0, task=None):
     """One episode. Returns the policy's part of the episode record. VLMUnavailable passes through."""
     out = dict(claimed_success=False, failure='', skills=[], events=[], new_environment=False, env_id=None, why='',
                plan_tries=[], segments=None, tree_xml=None)
-    svc = LocateService(io, vlm, library, max_looks)
+    svc = LocateService(io, vlm, library, max_looks, task)
     try:
         io.status('looking')
         found = svc.look()
@@ -103,13 +113,16 @@ def run(io, vlm, library, max_looks=6, timeout_s=1800.0):
         return dict(out, failure=f'vlm_error: {e}')
     if found['box'] is None:
         return dict(out, failure='no box seen', looks=svc.log)
+    if found.get('error'):
+        return dict(out, failure=found['error'], looks=svc.log)
     sig = signature(found['box'], found['unexpected_objects'])
     env_id = library.find(sig)
     if env_id is None:
         out.update(new_environment=True, why=library.why_not_active(sig))
         io.status('planning the tree')
         try:
-            plan, tries = planner.make_plan(vlm, io.image(), io.describe(), io.validate, max_looks)
+            plan, tries = planner.make_plan(vlm, io.image(), io.describe(), io.validate, max_looks,
+                                            svc.task.plan_prompt(io.camera(), planner.PLAN_PROMPT))
         except planner.PlanningFailed as e:
             return dict(out, failure=f'planning_failed: {e}', looks=svc.log)
         out['plan_tries'] = tries
