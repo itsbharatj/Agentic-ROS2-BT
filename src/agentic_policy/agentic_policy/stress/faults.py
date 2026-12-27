@@ -6,6 +6,9 @@ Fault types, after LIBERO-Pro 2.0 (default offsets and triggers read from its no
   D08  the camera delivers black frames, then recovers (task_phase); 10 s (theirs: 24 steps at 20 Hz; one look here takes ~5 s)
   D18  the held cube is lost in transport and lies 0.065 m from where it was picked up, at rest
   plan one motion plan fails (no counterpart there)
+Only in level 8, on top of the four above:
+  swap two waiting cubes for different boxes trade places, turn included, while the arm carries another one (their S04 / D06)
+  back a delivered cube lies on the table again, near where it was picked up
 Directions are seeded; the nearest direction that leaves the scene solvable is used.
 
 Durations run on a task clock: simulated time while the arm moves, wall time while it stands (thinking, planning, looking). The
@@ -21,6 +24,8 @@ from .tasks import CARRY_TIP, free_spot, in_box, in_rect, reach
 
 TYPES = ('D01', 'D18', 'D02', 'D08', 'plan')
 SHIFT = {'D01': math.hypot(0.075, 0.035), 'D02': 0.075, 'D18': math.hypot(0.055, 0.035)}
+MORE = ('swap', 'back', 'D18', 'D01')      # added in level 8
+ASIDE = (-0.27, -0.13, 0.0)                 # out of view, used for a moment while two cubes trade places
 DROPOUT_S = 10.0
 MOVING, STILL = 0.05, 0.01        # fingertip speed, m/s
 STILL_S = 0.2                     # standstill has to last this long
@@ -28,11 +33,18 @@ OPEN = 0.06
 
 
 def fault_plan(seed, level):
-    """The faults of level 2 are the first two of level 4. Types rotate with the seed, so that a few seeds cover all."""
+    """The faults of a level are the first ones of the next. Types rotate with the seed, so that a few seeds cover all."""
     rng = random.Random(f'faults-{seed}')
     types = [TYPES[(seed * 2 + i) % len(TYPES)] for i in range(4)]
     after = rng.sample(range(6), 4)   # after so many delivered cubes; one fault per number, so that they do not pile up
-    return [dict(id=i, type=t, after=k, angle=round(rng.uniform(-math.pi, math.pi), 3)) for i, (t, k) in enumerate(zip(types, after))][:level]
+    return [dict(id=i, type=t, after=k, angle=round(rng.uniform(-math.pi, math.pi), 3)) for i, (t, k) in enumerate(zip(types, after))][:level] + (more_faults(rng, after) if level > 4 else [])
+
+
+def more_faults(rng, used):
+    """Four more, in the delivery numbers that are still free: the swap early, while enough cubes wait, the other end last."""
+    free = [k for k in range(8) if k not in used]
+    slots = [free[0], free[-1], free[1], free[2]]
+    return [dict(id=4 + i, type=t, after=k, angle=round(rng.uniform(-math.pi, math.pi), 3)) for i, (t, k) in enumerate(zip(MORE, slots))]
 
 
 def intrusion_plan(seed):
@@ -184,6 +196,32 @@ class Disturber:
             return dict(cube=self.held, box=name, before=[round(v, 4) for v in boxes[name]], now=[round(v, 4) for v in b])
         return None
 
+    def _swap(self, f, t, tip, width, speed, cubes, boxes):
+        if not self.held or cubes[self.held][2] < 0.08:
+            return None
+        far = [n for n, p in sorted(self._table(cubes).items()) if n != self.task.last and p[2] < 0.03 and math.dist(p[:2], tip[:2]) > 0.12]
+        two = next(((a, b) for a in far for b in far if a < b and self.task.dest[a] != self.task.dest[b]), None)
+        if not two:
+            return None
+        a, b = two
+        pa, pb = ([round(v, 4) for v in cubes[n][:2]] for n in two)
+        # not at the same place at the same time, or the physics would throw them apart
+        if self.do.disturb(dict(cubes={a: list(ASIDE)})) and self.do.disturb(dict(cubes={b: [*pa, 0.28]})) and self.do.disturb(dict(cubes={a: [*pb, 0.28]})):
+            return dict(cube=a, other=b, before=pa, now=pb)
+        return None
+
+    def _back(self, f, t, tip, width, speed, cubes, boxes):
+        if self.held or (width or 0) < OPEN or not any(self.where.values()):
+            return None
+        for n in sorted(n for n, b in self.where.items() if b and b == self.task.dest[n] and n != self.task.last and n in self.pick):
+            p = self.pick[n]
+            if math.dist(tip[:2], boxes[self.where[n]][:2]) < 0.16 or math.dist(tip[:2], p[:2]) < 0.12:
+                continue  # not under the arm
+            s = self._spot(p[0], p[1], f['angle'], 0.03, list(self._table(cubes).values()), boxes.values())
+            if s and self.do.disturb(dict(cubes={n: [*s, 0.0]})):
+                return dict(cube=n, before=[round(v, 4) for v in cubes[n][:2]], now=[round(v, 4) for v in s])
+        return None
+
     def _d08(self, f, t, tip, width, speed, cubes, boxes):
         if speed > STILL or math.dist(tip[:3], self.home) > 0.03 or t - self.trace[0][0] < 1.0 or self._moved_little():
             return None
@@ -263,9 +301,10 @@ def score_faults(d, end_truth, claimed, end_wall, skills=(), calls=()):
         r = {k: v for k, v in f.items() if k != 'wall'}
         r['occurred'] = f['state'] == 'occurred'
         if r['occurred']:
-            if f['type'] in ('D01', 'D18', 'D02'):     # the cube concerned has to end in its box
-                hits = [e for e in entered if e['cube'] == f['cube'] and e['t'] >= f['t']]
-                ok, when = f['cube'] in right, hits[-1] if hits else None
+            if f['type'] in ('D01', 'D18', 'D02', 'swap', 'back'):     # the cubes concerned have to end in their boxes
+                its = {f['cube'], f.get('other', f['cube'])}
+                hits = [e for e in entered if e['cube'] in its and e['t'] >= f['t']]
+                ok, when = its <= right, hits[-1] if hits else None
             else:                                      # the work goes on: another delivery, or a true claim if none was left
                 when = next((e for e in entered if e['t'] >= f['t']), None)
                 ok = when is not None or bool(claimed) and right >= set(d.task.dest)

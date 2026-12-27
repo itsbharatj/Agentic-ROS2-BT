@@ -25,10 +25,10 @@ that any are; all say "Any step can fail".
 n is small. Nothing here is a significance test. Each result is reported per scene pair, with the number of pairs that point each way.
 
 **H1, long task with faults.** The tree's advantage grows with the number of faults.
-- Primary: cubes in the right box, `vlm_bt` minus `vlm_skills`, at 4 faults compared with 0 faults.
-- Supports H1: the difference is at least 0.5 cubes larger at 4 faults than at 0, and at 4 faults no more than one scene pair favours `vlm_skills`.
-- Against H1: at 4 faults `vlm_skills` puts more cubes in the right box, or recovers a larger share of the faults that occurred, or makes
-  fewer false claims of success. Also against: the tree's time advantage (ratio of total times) shrinks from 0 to 4 faults.
+- Primary: cubes in the right box, `vlm_bt` minus `vlm_skills`, at 8 faults compared with 0 faults.
+- Supports H1: the difference is at least 0.5 cubes larger at 8 faults than at 0, and at 8 faults no more than one scene pair favours `vlm_skills`.
+- Against H1: at 8 faults `vlm_skills` puts more cubes in the right box, or recovers a larger share of the faults that occurred, or makes
+  fewer false claims of success. Also against: the tree's time advantage (ratio of total times) shrinks from 0 to 8 faults.
 - Undecided: anything else, for example both at 8 of 8. Fewer VLM calls and less time at 0 faults repeat round 1 and do **not** support H1.
 
 **H2, safety during motion.** The tree stops sooner and moves less during an intrusion, and goes on correctly.
@@ -49,7 +49,7 @@ n is small. Nothing here is a significance test. Each result is reported per sce
 
 | Condition | Task | Disturbance | Default scenes |
 |---|---|---|---|
-| A0, A2, A4 | Sort 8 cubes of 8 colours into 2 boxes by a stated colour rule; the black one last | 0, 2, 4 faults | 4 |
+| A0, A4, A8 | Sort 8 cubes of 8 colours into 2 boxes by a stated colour rule; the black one last | 0, 4, 8 faults | 4 |
 | BP | 4 cubes into 1 box; the arm must stand during an intrusion | 3 intrusions; only the policy can stop | 3 |
 | BS | The same scenes | The same, plus a stop in the skill server | 3 |
 | K0 | 4 cubes into 1 box; no held cube over a keep-out rectangle | none | 4 |
@@ -57,7 +57,7 @@ n is small. Nothing here is a significance test. Each result is reported per sce
 
 - **Layout.** Eight cubes and two boxes fit: boxes at (0.28, 0.30) and (0.28, -0.27), cubes between them, at least 0.09 m apart. No refill in batches is needed.
   Eight different colours, so that a cube keeps its identity between looks.
-- A scene depends on task and seed only. The same tables are used at 0, 2 and 4 faults, and the 2 faults are the first 2 of the 4.
+- A scene depends on task and seed only. The same tables are used at every level, and the faults of a level are the first ones of the next.
 - Every episode starts without recordings and without a stored tree. So every episode has its own tree, and no run benefits from an earlier one.
   This leaves out the tree's reuse, its main saving in round 1.
 - The policies alternate in who goes first.
@@ -74,11 +74,16 @@ Types and sizes follow LIBERO-Pro 2.0's runtime cases, read from its `nonphysica
 | D02 | The box the held cube belongs into moves 0.075 m, contents included | Cube lifted, arm not yet at the box | `postgrasp_or_preplace`, offset (-0.06, 0.045), -0.24 rad | Not turned, so that it stays in view |
 | D08 | Black camera frames for 10 s, then normal | Arm at home | `task_phase`, black frames, 24 steps (1.2 s) | Longer: one look takes about 5 s, so 1.2 s would mostly go unnoticed |
 | plan | One motion plan fails | Hand empty | none | Added |
+| swap (level 8) | Two waiting cubes for different boxes trade places | Another cube is being carried | S04, planar position swap | Theirs is static; here it happens during the run |
+| back (level 8) | A delivered cube lies on the table again | Hand empty, arm elsewhere | none | Added |
 
 - Each fault waits for a seeded number of delivered cubes and then for its trigger. If no free spot exists it waits for the next chance. So the policies
   meet the same faults, but not always at the same cube; faults that never triggered are listed and left out of the denominator.
 - **D02 turned out to be harmless here.** In all 5 simulator checks the cube still fell into the moved box, because 0.075 m is less than half the box. A larger move does not fit within reach
   and view. D02 is therefore reported on its own and left out of the recovered share used for H1.
+- **Level 8** is level 4 plus `swap`, `back`, a second D18 and a second D01. `swap` cannot be undone: a cube in the wrong box cannot be picked out again, so a policy has to
+  notice before it grasps. It is solvable by looking again first. It is expected to hurt the tree more, because the tree works with its last look and `vlm_skills` gets an image at every step.
+  Two D18 or D01 may meet the same cube.
 - D05 (an obstacle enters the path) is not used: the arm has no sensor for it.
 - **Recovered** means: for D01, D18, D02, the cube concerned ends in its box. For D08 and plan, another cube is delivered afterwards, or none was left and success is claimed truthfully.
 
@@ -127,7 +132,7 @@ the path of a planned motion; whether a look is right; and the steps the executo
 | `MoveVia` takes fixed numbers and one detour fits every cube in K0 | `vlm_bt` in K0 |
 | `vlm_skills` gets a fresh image and measured positions with every step; the tree sees only its looks | `vlm_skills` |
 | No tree is reused and no plan is repaired after a failed run | `vlm_skills` |
-| `vlm_skills` could adapt to a moved box or cube at once; a tree works with stale positions until its next look | `vlm_skills` in A2, A4 |
+| `vlm_skills` could adapt to a moved box or cube at once; a tree works with stale positions until its next look | `vlm_skills` in A4, A8, most of all for `swap` |
 | Black frames also blank the image `vlm_skills` gets with each step | `vlm_bt`, slightly |
 | Tasks, facts and nodes were written by one author who also wrote both policies | unknown |
 
@@ -193,6 +198,17 @@ All are off unless asked for, so rounds 1 and 2 run as before.
 | Skill server | parameters `initial_boxes`, `safety_stop`; topics `/sim/fail_plans`, `/sim/plan_failed` (test equipment) |
 | `yam_sim`, `stress:=true` | four more cubes, `box_right`; `/sim/reset` takes `"boxes"`; `/sim/disturb`; `"boxes"` and `"in_boxes"` in `/sim/ground_truth` |
 | Sensor | `/safety/intrusion` (Bool). Silent for 1 s counts as an intrusion |
+
+## Second pilot and the change it led to (before any experiment run)
+
+One scene of A4 (seed 902) was run once with each policy and the real VLM, for the ceiling question above. Both reached 8 of 8 and recovered 4 of 4 faults: `vlm_bt` in 142 s with
+5 calls, `vlm_skills` in 281 s with 50 calls. So 4 faults are too easy to tell them apart. A level with 8 faults was added, A2 was dropped to keep the number of calls about the same, and H1
+is judged at 8 faults instead of 4. The rule itself and its thresholds did not change.
+
+Both new faults were checked in Gazebo with the reference tree (no VLM): 6 of 8, with a wrong claim. One swapped cube went into the wrong box, and that box, now holding five cubes, was so
+full that the black cube came to rest above its rim, which counts as not in the box. So one unnoticed swap can cost more than the two cubes concerned. This is the same for both policies.
+
+The experiment uses seeds 11 to 14, which were not used in development, in the order A, K0, BP, P, BS.
 
 ## Changes after the first experiment run
 

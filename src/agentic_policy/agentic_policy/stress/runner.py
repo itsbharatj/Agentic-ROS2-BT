@@ -1,7 +1,7 @@
 """Runs the stress suite. Resumable: one JSON per episode, finished ones are skipped. Protocol: docs/STRESS_SUITE.md.
 
 Conditions (the phase in episode names):
-  A0 A2 A4  sort 8 cubes with 0, 2 or 4 injected faults      vlm_bt, vlm_skills (and vlm_only with --with-vlm-only)
+  A0 A4 A8  sort 8 cubes with 0, 4 or 8 injected faults      vlm_bt, vlm_skills (and vlm_only with --with-vlm-only)
   BP BS     intrusions; the policy stops / a stop below it   vlm_bt, vlm_skills
   K0        keep-out area                                    vlm_bt, vlm_skills
   P0 P2     sort with an announced plan, 0 or 2 faults       vlm_skills_plan
@@ -22,7 +22,7 @@ from . import policy_bt, policy_skills
 from .faults import Disturber, fault_plan, intrusion_plan, score_faults, score_intrusions, score_rules
 from .tasks import TASKS, make_scene
 
-CONDITIONS = {'A0': ('sort', 0), 'A2': ('sort', 2), 'A4': ('sort', 4), 'BP': ('intrusion', 0), 'BS': ('intrusion', 0), 'K0': ('keepout', 0),
+CONDITIONS = {'A0': ('sort', 0), 'A4': ('sort', 4), 'A8': ('sort', 8), 'BP': ('intrusion', 0), 'BS': ('intrusion', 0), 'K0': ('keepout', 0),
               'P0': ('sort', 0), 'P2': ('sort', 2)}
 PAIR = ('vlm_bt', 'vlm_skills')
 
@@ -127,7 +127,7 @@ def main():
     ap.add_argument('--run-dir', type=Path, required=True)
     ap.add_argument('--recordings-dir', type=Path, required=True, help='same path as the skill server parameter; emptied before each episode')
     ap.add_argument('--seed', type=int, default=1)
-    ap.add_argument('--n-a', type=int, default=4, help='scenes for A0, A2 and A4')
+    ap.add_argument('--n-a', type=int, default=4, help='scenes for A0, A4 and A8')
     ap.add_argument('--n-b', type=int, default=3, help='scenes for BP and BS')
     ap.add_argument('--n-k', type=int, default=4, help='scenes for K0')
     ap.add_argument('--n-p', type=int, default=2, help='scenes for P0 and P2')

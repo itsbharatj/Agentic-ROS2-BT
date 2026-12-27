@@ -77,12 +77,27 @@ def test_every_policy_gets_the_same_facts_and_no_hint(tmp_path):
 
 # ---- faults through a whole episode of the skills policy
 
-@pytest.mark.parametrize('kind', TYPES)
+@pytest.mark.parametrize('kind', [*TYPES, 'back'])
 def test_each_fault_occurs_and_can_be_recovered(tmp_path, kind):
     ep, _, _ = episode(tmp_path, SORT, scene(SORT, faults=[dict(id=0, type=kind, after=1, angle=0.4)], level=1))
     f, = ep['stress']['faults']
     assert f['occurred'] and f['recovered'] and f['recovery_s'] > 0, ep['stress']
     assert ep['success'] and ep['claimed_success'] and not ep['stress']['wrong_claim'] and ep['stress']['order_violations'] == 0
+
+
+def test_a_swap_fools_a_policy_that_trusts_its_last_look(tmp_path):
+    ep, _, _ = episode(tmp_path, SORT, scene(SORT, faults=[dict(id=0, type='swap', after=1, angle=0.4)], level=1))
+    f, = ep['stress']['faults']
+    assert f['occurred'] and not f['recovered'] and set(ep['stress']['wrong_box']) == {f['cube'], f['other']}
+    assert SORT.dest[f['cube']] != SORT.dest[f['other']] and not ep['success']
+
+
+def test_level_8_adds_to_level_4():
+    for seed in range(1, 9):
+        four, eight = fault_plan(seed, 4), fault_plan(seed, 8)
+        assert eight[:4] == four and [f['type'] for f in eight[4:]] == ['swap', 'back', 'D18', 'D01']
+        assert sorted(f['after'] for f in eight) == list(range(8))
+        assert next(f for f in eight if f['type'] == 'swap')['after'] <= 4 and next(f for f in eight if f['type'] == 'back')['after'] >= 1
 
 
 def test_no_faults_is_a_clean_run(tmp_path):
@@ -268,7 +283,7 @@ def test_plan_report_and_console(tmp_path):
     run = tmp_path / 'run'
     cfg = dict(seed=1, n_a=1, n_b=1, n_k=0, n_p=1, n_only=1, model='fake', gate=False, recordings_dir='x')
     m = runner.load_manifest(run, cfg)
-    assert [s['phase'] for s in m['scenes']] == ['A0', 'A2', 'A4', 'BP', 'BS', 'P0', 'P2']
+    assert [s['phase'] for s in m['scenes']] == ['A0', 'A4', 'A8', 'BP', 'BS', 'P0', 'P2']
     assert m['scenes'][0]['cubes'] == m['scenes'][2]['cubes'] and m['scenes'][0]['policies'][-1] == 'vlm_only'
     with pytest.raises(SystemExit):
         runner.load_manifest(run, dict(cfg, seed=2))
@@ -299,7 +314,7 @@ def test_h1_rule():
 
     def four(bt, sk):
         return [ep('vlm_bt', 'A0', s, 8) for s in range(4)] + [ep('vlm_skills', 'A0', s, 8) for s in range(4)] + \
-            [ep('vlm_bt', 'A4', s, v) for s, v in enumerate(bt)] + [ep('vlm_skills', 'A4', s, v) for s, v in enumerate(sk)]
+            [ep('vlm_bt', 'A8', s, v) for s, v in enumerate(bt)] + [ep('vlm_skills', 'A8', s, v) for s, v in enumerate(sk)]
     assert '**supported**' in report.verdict_h1(four([8, 8, 8, 7], [7, 7, 7, 8]))
     assert '**counts against**' in report.verdict_h1(four([6, 8, 8, 8], [8, 8, 8, 8]))
     assert '**undecided**' in report.verdict_h1(four([8] * 4, [8] * 4))

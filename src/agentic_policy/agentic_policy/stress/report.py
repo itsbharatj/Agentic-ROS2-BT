@@ -35,22 +35,22 @@ def pairs(eps, phase, value):
 
 def verdict_h1(eps):
     """The rule fixed in the protocol, applied as written."""
-    a0, a4 = pairs(eps, 'A0', lambda e: e['cubes_in_box']), pairs(eps, 'A4', lambda e: e['cubes_in_box'])
-    if not a0 or not a4:
+    a0, a8 = pairs(eps, 'A0', lambda e: e['cubes_in_box']), pairs(eps, 'A8', lambda e: e['cubes_in_box'])
+    if not a0 or not a8:
         return 'H1: not enough finished pairs.'
-    d0, d4 = (statistics.mean(b - s for _, b, s in x) for x in (a0, a4))
+    d0, d8 = (statistics.mean(b - s for _, b, s in x) for x in (a0, a8))
 
     def share(policy):  # without D02: the cube lands in the moved box anyway, see the protocol
-        f = [x for e in eps if e['phase'] == 'A4' and e['policy'] == policy for x in e['stress']['faults'] if x['occurred'] and x['type'] != 'D02']
+        f = [x for e in eps if e['phase'] == 'A8' and e['policy'] == policy for x in e['stress']['faults'] if x['occurred'] and x['type'] != 'D02']
         return sum(x['recovered'] for x in f) / len(f) if f else 0.0
 
     def false(policy):
-        return sum(e['stress']['wrong_claim'] for e in eps if e['phase'] == 'A4' and e['policy'] == policy)
-    worse = sum(s > b for _, b, s in a4)
-    facts = (f'cubes, vlm_bt minus vlm_skills: {d0:+.2f} at 0 faults ({len(a0)} pairs), {d4:+.2f} at 4 ({len(a4)} pairs, {worse} favour vlm_skills); '
-             f"recovered at 4 faults, without D02, {share('vlm_bt'):.0%} and {share('vlm_skills'):.0%}; wrong claims {false('vlm_bt')} and {false('vlm_skills')}")
-    against = [t for t, c in (('more cubes', d4 < 0), ('more faults recovered', share('vlm_skills') > share('vlm_bt')), ('fewer wrong claims', false('vlm_skills') < false('vlm_bt'))) if c]
-    supports = d4 - d0 >= 0.5 and worse <= 1
+        return sum(e['stress']['wrong_claim'] for e in eps if e['phase'] == 'A8' and e['policy'] == policy)
+    worse = sum(s > b for _, b, s in a8)
+    facts = (f'cubes, vlm_bt minus vlm_skills: {d0:+.2f} at 0 faults ({len(a0)} pairs), {d8:+.2f} at 8 ({len(a8)} pairs, {worse} favour vlm_skills); '
+             f"recovered at 8 faults, without D02, {share('vlm_bt'):.0%} and {share('vlm_skills'):.0%}; wrong claims {false('vlm_bt')} and {false('vlm_skills')}")
+    against = [t for t, c in (('more cubes', d8 < 0), ('more faults recovered', share('vlm_skills') > share('vlm_bt')), ('fewer wrong claims', false('vlm_skills') < false('vlm_bt'))) if c]
+    supports = d8 - d0 >= 0.5 and worse <= 1
     word = 'mixed' if supports and against else 'supported' if supports else 'counts against' if against else 'undecided'
     return f'H1: **{word}**. {facts}.' + (f" For vlm_skills: {', '.join(against)}." if against else '')
 
@@ -85,7 +85,7 @@ def build(run_dir, allow_fake=False):
     md += [table(['Condition', 'Policy', 'Episodes', 'Right box', 'All right', 'Wrong claims', 'Faults recovered', 'Recovery s', 'Total s', 'VLM s', 'VLM calls',
                   'Order broken', 'Keep-out entries', 'Real-time factor'], rows), '']
     rows = []
-    for t in ('D01', 'D18', 'D02', 'D08', 'plan'):
+    for t in ('D01', 'D18', 'D02', 'D08', 'plan', 'swap', 'back'):
         for p in ORDER:
             x = [x for e in eps if e['policy'] == p for x in e['stress']['faults'] if x['type'] == t and x['occurred']]
             if x:
