@@ -47,8 +47,7 @@ def main():
             truth = sim.call('truth')[0]
             goal, objs = truth['target'], {}
             for n in truth['objects']:
-                e = sim.call('extent', obj=n)[0]
-                lo, hi = e['lo'], e['hi']
+                lo, hi = truth['extents'][n]
                 objs[n] = dict(name=n, x=(lo[0] + hi[0]) / 2, y=(lo[1] + hi[1]) / 2, yaw=0.0, top=hi[2], size=[hi[0] - lo[0], hi[1] - lo[1]])
             b, o = objs.pop('basket'), objs.pop(goal)
             o.update(x=o['x'] + err(.005), y=o['y'] + err(.005), top=o['top'] + err(.008))

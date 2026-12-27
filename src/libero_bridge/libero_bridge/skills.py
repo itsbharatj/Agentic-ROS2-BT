@@ -24,11 +24,12 @@ R0 = np.array([[0, 1, 0], [1, 0, 0], [0, 0, -1.0]])  # tool pointing down with t
 # floor when it was gripped, so it reaches exactly the grasp height below the fingertips, and the grasp is GRASP_DEPTH
 # (see agentic_policy.basket) below the top.
 RIM = 0.14                                   # basket rim
-MAX_HANG = 0.165                             # a 0.19 m tall object held 0.025 below its top
+MAX_HANG = 0.165                             # a 0.195 m tall object held 0.030 below its top
 SAFE_Z = 0.25                                # empty gripper over standing objects
 CARRY_POSE = (-0.05, 0.05, 0.34, 0.0)        # RIM + MAX_HANG + margin: any held object passes over the rim
 LOOK_POSE = (-0.10, 0.0, 0.58, 0.0)          # home: the wrist camera sees the floor and the basket from above
 WORKSPACE = ((-0.35, 0.35), (-0.42, 0.42), (0.008, 0.65))
+MAX_EARLY = 0.012                            # contact higher than this above the grasp height: a finger stands on something
 HELD_MIN = 0.006                             # fingers closed on nothing end below this
 NAMES = ('home', 'approach', 'grasp', 'carry', 'place_at', 'replay', 'move_to', 'set_gripper')
 
@@ -241,11 +242,15 @@ class Arm:
             note = f'touched something {1000 * (pz - z):.0f} mm above the target height; closed there'
             for _ in range(4):
                 self.step((px, py, pz + 0.004), rotation(yaw))
-        if not self.close():
+        early = pz > z + MAX_EARLY
+        if early:
+            note = note.replace('closed there', 'a finger probably stands on it')
+        if early or not self.close():
             w = self.s['width']
             self.open()
             self.line(px, py, pz + APPROACH, yaw)
-            raise SkillError('missed_grasp', f'fingers closed to {w:.3f} m, nothing between them; opened and lifted again. {note}'.strip())
+            why = note if early else f'fingers closed to {w:.3f} m, nothing between them. {note}'.strip()
+            raise SkillError('missed_grasp', f'{why}; opened and lifted again')
         return note
 
     def do_carry(self):

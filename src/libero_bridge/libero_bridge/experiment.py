@@ -43,8 +43,10 @@ def main():
     base.add_common_arguments(ap)
     ap.add_argument('--tasks', type=int, nargs='+', default=list(range(10)), help='libero_object task numbers')
     ap.add_argument('--inits', type=int, nargs='+', default=[0], help="numbers of LIBERO's fixed initial states, 0..49")
+    ap.add_argument('--oracle', type=float, metavar='PIXELS', help='TEST ONLY, no VLM: answers made from ground truth with this '
+                    'much pixel noise. Results are marked vlm_fake and the report refuses them')
     a = ap.parse_args()
-    cfg = dict(suite='libero_object', tasks=a.tasks, inits=a.inits, actions_per_call=a.actions_per_call, model=a.model,
+    cfg = dict(suite='libero_object', tasks=a.tasks, inits=a.inits, actions_per_call=a.actions_per_call, model=a.model if a.oracle is None else 'oracle',
                recordings_dir=str(a.recordings_dir.resolve()))
     path = a.run_dir / 'manifest.json'
     if path.exists():
@@ -62,7 +64,11 @@ def main():
     from agentic_policy.ros_io import Ros
 
     from .io import LiberoIO, LiberoReferee
-    return base.run_schedule(a, m, lambda: Ros(LiberoIO), LiberoReferee, lambda scene: BasketTask(scene['instruction']))
+    make_vlm = None
+    if a.oracle is not None:
+        from .oracle import oracle_client
+        make_vlm = oracle_client(a.oracle)
+    return base.run_schedule(a, m, lambda: Ros(LiberoIO), LiberoReferee, lambda scene: BasketTask(scene['instruction']), make_vlm)
 
 
 if __name__ == '__main__':

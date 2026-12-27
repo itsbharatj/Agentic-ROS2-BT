@@ -145,8 +145,8 @@ def make_config(a):
                 actions_per_call=a.actions_per_call, model=a.model, recordings_dir=str(a.recordings_dir.resolve()))
 
 
-def run_schedule(a, m, open_ros=None, make_referee=None, task_of=lambda scene: None):
-    """Run what is left of a manifest's scenes. The last three arguments are for another cell (see libero_bridge)."""
+def run_schedule(a, m, open_ros=None, make_referee=None, task_of=lambda scene: None, make_vlm=None):
+    """Run what is left of a manifest's scenes. The last four arguments are for another cell (see libero_bridge)."""
     Snapshot(a.run_dir, a.recordings_dir).settle()  # after a killed run
     (a.run_dir / 'episodes').mkdir(exist_ok=True)
     plan = schedule(m['scenes'])
@@ -165,7 +165,8 @@ def run_schedule(a, m, open_ros=None, make_referee=None, task_of=lambda scene: N
         referee = (make_referee or Referee)(io)
         for scene, policy in todo[:a.max_episodes]:
             path = episode_path(a.run_dir, scene, policy)
-            vlm = VLMClient(a.run_dir / 'vlm' / path.stem, model=a.model, budget=budget)
+            log = a.run_dir / 'vlm' / path.stem
+            vlm = make_vlm(log, referee, scene) if make_vlm else VLMClient(log, model=a.model, budget=budget)
             attempt = Attempt(path.stem, a.run_dir)
             vlm.attempt_id = attempt.id
             events = io.create_subscription(String, '/bt/events', attempt.on_event, 1000)

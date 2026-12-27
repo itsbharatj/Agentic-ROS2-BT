@@ -22,9 +22,9 @@ RIM = 0.14                    # rim height
 BASKET = (0.157, 0.170)       # outside of the rim
 OPENING = 0.12                # inside
 # One rule for the grasp height of every object
-GRASP_DEPTH = 0.025           # fingertips this far below the measured top; the palm is 0.030 above the fingertips
+GRASP_DEPTH = 0.030           # fingertips this far below the measured top, which is also as deep as the palm allows
 Z_LOW = 0.010                 # but never closer to the floor than this
-# Heights that work for every object up to 0.19 m tall; the skills use the same ones
+# Heights that work for every object up to 0.195 m tall; the skills use the same ones
 SAFE_EMPTY, SAFE_HELD, RELEASE = 0.25, 0.34, 0.18
 OPEN = 0.08
 FINGERS = (0.062, 0.012)      # half size of the open fingers: along the opening direction, across it

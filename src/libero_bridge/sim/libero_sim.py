@@ -137,11 +137,12 @@ class Sim:
             if n != 'floor':
                 q = e.sim.data.body_xquat[b]
                 objs[n[:-2] if n.endswith('_1') else n] = [float(v) for v in e.sim.data.body_xpos[b]] + [float(v) for v in q]
-        return dict(objects=objs, target=e.obj_of_interest[0][:-2], success=bool(self.env.check_success()),
+        extents = {n: [x['lo'], x['hi']] for n in objs for x in [self.extent(n)]}
+        return dict(objects=objs, extents=extents, target=e.obj_of_interest[0][:-2], success=bool(self.env.check_success()),
                     steps=self.steps)
 
     def extent(self, obj):
-        """World bounding box of an object's collision geoms. Used only by the scripted ground-truth check."""
+        """World bounding box of an object's collision geoms. Part of the ground truth: scripted check and test oracle only."""
         m, d = self.env.sim.model, self.env.sim.data
         b = self.env.env.obj_body_id[obj + '_1']
         pts = []
@@ -158,7 +159,7 @@ class Sim:
             c = np.array([[i, j, k] for i in (-1, 1) for j in (-1, 1) for k in (-1, 1)]) * s
             pts.append(c @ np.array(d.geom_xmat[g]).reshape(3, 3).T + d.geom_xpos[g])
         p = np.concatenate(pts)
-        return dict(points=p.tolist(), lo=p.min(0).tolist(), hi=p.max(0).tolist())
+        return dict(lo=p.min(0).tolist(), hi=p.max(0).tolist())
 
 
 def recv(c):

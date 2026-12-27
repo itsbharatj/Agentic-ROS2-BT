@@ -19,6 +19,7 @@ from rclpy.node import Node
 from rclpy.time import Time
 from rosgraph_msgs.msg import Clock
 from sensor_msgs.msg import CameraInfo, Image, JointState
+from std_msgs.msg import Header
 from std_srvs.srv import Trigger
 from tf2_msgs.msg import TFMessage
 
@@ -39,7 +40,7 @@ class Bridge(Node):
         self.sim = SimClient(p('sim_script', ''), p('sim_python', ''), p('libero_root', ''), [x for o in options if o[1] for x in o])
         rec = p('recordings_dir', 'recordings')
         Path(rec).mkdir(parents=True, exist_ok=True)
-        self.goal, self.t, self.video_error = None, 0.0, False
+        self.goal, self.t = None, 0.0
         self.lock = threading.RLock()  # one skill, reset or look at a time
         self.arm = Arm(lambda a: self.sim.call('step', action=a)[0], rec, self.after_step,
                        lambda: self.goal is not None and self.goal.is_cancel_requested)
@@ -85,7 +86,6 @@ class Bridge(Node):
         self.tf.publish(TFMessage(transforms=[t]))
 
     def header(self, frame):
-        from std_msgs.msg import Header
         return Header(stamp=self.stamp(), frame_id=frame)
 
     def image_msg(self, info, raw, frame):
@@ -151,7 +151,7 @@ class Bridge(Node):
         yaw = math.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z))
         yaw = (yaw + math.pi / 4) % (math.pi / 2) - math.pi / 4
         res.state_json = json.dumps(dict(cubes={target: o[target][:3]}, box=[*o['basket'][:2], yaw],
-                                         in_box=[target] if d['success'] else [], control_steps=d['steps'],
+                                         in_box=[target] if d['success'] else [], control_steps=d['steps'], extents=d['extents'],
                                          others={k: v[:3] for k, v in o.items() if k not in (target, 'basket')}))
         return res
 
