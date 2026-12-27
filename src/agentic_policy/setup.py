@@ -17,6 +17,11 @@ setup(
     entry_points={'console_scripts': [
         'experiment = agentic_policy.experiment:main',
         'report = agentic_policy.report:main',
+        'stress = agentic_policy.stress.runner:main',
+        'stress_report = agentic_policy.stress.report:main',
+        'checker_study = agentic_policy.stress.defects:main',
+        'stress_check_sim = agentic_policy.stress.check_sim:main',
+        'approve = agentic_policy.stress.gate:main',
         'record_video = agentic_policy.video:main',
         'measure_localisation = agentic_policy.measure:main',
     ]},

@@ -13,12 +13,12 @@ namespace
 using std::string;
 using tinyxml2::XMLElement;
 
-struct StdDoc { string name, doc; int min_children, max_children; };
+struct StdDoc { string name, doc; int min_children, max_children; bool extended = false; };
 // Script-like nodes, Loop*/Skip*/Wait* (need script values) and TryCatch/Finally (they would start
 // skills while the run is being cancelled) are left out on purpose.
-const std::vector<StdDoc> & standardNodes()
+std::vector<StdDoc> standardNodes(bool extended)
 {
-  static const std::vector<StdDoc> v = {
+  std::vector<StdDoc> v = {
     {"Sequence", "run children in order, stop at the first FAILURE", 1, 99},
     {"SequenceWithMemory", "like Sequence, but a retry resumes at the failed child", 1, 99},
     {"AsyncSequence", "like Sequence", 1, 99},
@@ -45,7 +45,14 @@ const std::vector<StdDoc> & standardNodes()
     {"SubTree", "run another BehaviorTree by ID; pass variables as key=\"{key}\" or "
       "_autoremap=\"true\"", 0, 0},
     {"AlwaysSuccess", "", 0, 0}, {"AlwaysFailure", "", 0, 0}, {"Sleep", "wait msec", 0, 0},
+    {"PauseUnlessClear", "runs its child; during an intrusion it stops the arm at once wherever the "
+      "child is, holds still, and goes on with the interrupted step when the area is clear again. A "
+      "ReactiveSequence with AreaClear would instead cancel the child and start it from the beginning", 1,
+      1, true},
   };
+  if (!extended) {
+    v.erase(std::remove_if(v.begin(), v.end(), [](const auto & d) {return d.extended;}), v.end());
+  }
   return v;
 }
 
@@ -98,14 +105,15 @@ struct TreeInfo
 class Checker
 {
 public:
-  Checker(const BT::BehaviorTreeFactory & f) : factory_(f)
+  Checker(const BT::BehaviorTreeFactory & f, bool extended)
+  : factory_(f), extended_(extended), docs_(standardNodes(extended))
   {
-    for (const auto & d : leafDocs()) {
+    for (const auto & d : leafDocs(extended)) {
       leaves_.insert(d.name);
       allowed_.push_back(d.name);
       if (d.uses_arm) arm_.insert(d.name);
     }
-    for (const auto & d : standardNodes()) {
+    for (const auto & d : docs_) {
       std_[d.name] = &d;
       allowed_.push_back(d.name);
     }
@@ -255,13 +263,13 @@ private:
   {
     const auto & ports = factory_.manifests().at(id).ports;
     std::set<string> known;
-    for (const auto & [p, _] : ports) known.insert(p);
+    for (const auto & [p, _] : ports) if (extended_ || !isExtendedPort(id, p)) known.insert(p);
     for (auto a = e->FirstAttribute(); a; a = a->Next()) {
       const string p = a->Name(), v = a->Value();
       if (p == "name" || p == "ID" || p == "_description") continue;
       if (p[0] == '_') {scriptAttr(e, p); continue;}
       const auto it = ports.find(p);
-      if (it == ports.end()) {
+      if (it == ports.end() || !known.count(p)) {
         error(e, "<" + id + "> has no port '" + p + "'. Its ports: " +
           (known.empty() ? "none" : join(known)));
         continue;
@@ -395,6 +403,8 @@ private:
   }
 
   const BT::BehaviorTreeFactory & factory_;
+  const bool extended_;
+  const std::vector<StdDoc> docs_;
   std::set<string> leaves_, arm_;
   std::map<string, const StdDoc *> std_;
   std::vector<string> allowed_, errors_;
@@ -406,7 +416,7 @@ std::vector<std::string> validateTree(const std::string & xml, Runtime & rt)
 {
   BT::BehaviorTreeFactory factory;
   registerLeaves(factory, rt);
-  auto errors = Checker(factory).run(xml);
+  auto errors = Checker(factory, rt.extended).run(xml);
   if (errors.empty()) {
     try {
       auto tree = factory.createTreeFromText(xml);  // the library's own checks
@@ -424,7 +434,7 @@ json describeNodes(Runtime & rt, const std::string & example)
   auto ports = [&](const string & id) {
       json out = json::array();
       for (const auto & [name, p] : factory.manifests().at(id).ports) {
-        if (name[0] == '_') continue;
+        if (name[0] == '_' || (!rt.extended && isExtendedPort(id, name))) continue;
         const auto t = p.typeName();
         json j{{"name", name},
           {"direction", p.direction() == BT::PortDirection::OUTPUT ? "output" : "input"},
@@ -437,10 +447,10 @@ json describeNodes(Runtime & rt, const std::string & example)
       return out;
     };
   json leaves = json::array(), standard = json::array();
-  for (const auto & d : leafDocs()) {
+  for (const auto & d : leafDocs(rt.extended)) {
     leaves.push_back({{"name", d.name}, {"doc", d.doc}, {"ports", ports(d.name)}});
   }
-  for (const auto & d : standardNodes()) {
+  for (const auto & d : standardNodes(rt.extended)) {
     json j{{"name", d.name}};
     if (!d.doc.empty()) j["doc"] = d.doc;
     if (auto p = ports(d.name); !p.empty()) j["ports"] = p;

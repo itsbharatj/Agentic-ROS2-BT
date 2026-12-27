@@ -15,6 +15,7 @@
 #include <behaviortree_cpp/contrib/json.hpp>
 #include <rclcpp/rclcpp.hpp>
 #include <rclcpp_action/rclcpp_action.hpp>
+#include <std_msgs/msg/bool.hpp>
 #include <std_msgs/msg/string.hpp>
 
 namespace bt_executor
@@ -73,7 +74,10 @@ private:
 class Runtime
 {
 public:
-  Runtime(rclcpp::Node & node, const std::string & skills_ns, const std::string & locate_service);
+  // extended: also offer the nodes for several boxes, safety pauses and waypoints (off by default,
+  // so that /bt/describe, and with it the planner prompt, stays what it was).
+  Runtime(rclcpp::Node & node, const std::string & skills_ns, const std::string & locate_service,
+    bool extended = false);
 
   void beginRun(const Limits & limits);
   void poll();                                   // call once per tick
@@ -84,6 +88,8 @@ public:
   void cancelCalls();
   double idleSeconds();
   void touch();                                  // a skill or look is in progress
+  bool sensorAlive() const;                      // the intrusion sensor was heard from recently
+  bool areaClear() const;                        // fail-safe: a silent sensor counts as an intrusion
 
   void event(json e);                            // adds the time stamps, stores and publishes
   json takeEvents();
@@ -102,6 +108,9 @@ public:
 
   std::deque<Cube> queue;
   std::optional<CubePose> box;
+  std::map<std::string, CubePose> boxes;  // by name, if the look reports several
+  const bool extended;
+  bool paused = false;         // set by PauseUnlessClear while it ticks its child
   std::vector<std::string> done, failed;
   int looks = 0, skill_calls = 0;
   int last_look_cubes = -1;    // -1: never looked
@@ -114,6 +123,9 @@ public:
 
 private:
   rclcpp::Publisher<std_msgs::msg::String>::SharedPtr pub_;
+  rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr intrusion_sub_;
+  std::atomic<bool> intruded_{true};
+  std::atomic<int64_t> heard_ns_{0};             // steady clock, 0 = never
   std::mutex event_m_, abort_m_;
   json events_ = json::array();
   bool truncated_ = false;
@@ -124,6 +136,8 @@ private:
 
 // Runs one skill without blocking: waits for the previous skill to stop, finds the server,
 // sends the goal, enforces the timeout. poll() returns the result once.
+// While rt.paused is set the skill is cancelled and the arm holds; afterwards the same goal is sent
+// again from where the arm stands.
 class SkillRunner
 {
 public:
@@ -134,8 +148,9 @@ public:
   bool busy() const { return phase_ != Phase::Idle; }
 
 private:
-  enum class Phase { Idle, WaitPrevious, WaitServer, Running, Cancelling };
+  enum class Phase { Idle, WaitPrevious, WaitServer, Running, Cancelling, Pausing, Paused };
   std::optional<SkillResult> finish(SkillResult r);
+  std::optional<SkillResult> pollPaused();
   double elapsed() const;
   void enter(Phase p);
   Runtime & rt_;
@@ -144,6 +159,8 @@ private:
   std::shared_ptr<SkillCall> call_;
   Phase phase_ = Phase::Idle;
   SteadyClock::time_point since_;
+  std::optional<SkillResult> released_;          // a drop that was paused after the release
+  double spent_sim_ = 0, spent_plan_ = 0;        // motion and planning before a pause
 };
 
 Skill::Goal poseGoal(const CubePose & p);

@@ -11,7 +11,7 @@ def split_time(skill_results, vlm_totals):
 
 
 SKILL_OF_NODE = {'Home': 'home', 'Approach': 'approach', 'Grasp': 'grasp', 'Carry': 'carry', 'PlaceAt': 'place_at',
-                 'ReplaySegment': 'replay'}
+                 'ReplaySegment': 'replay', 'MoveVia': 'move_to'}
 FINAL = ('SUCCESS', 'FAILURE')
 
 

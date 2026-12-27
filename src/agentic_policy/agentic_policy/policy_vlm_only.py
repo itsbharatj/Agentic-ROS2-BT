@@ -103,17 +103,18 @@ def resolve(a, tip, cam):
     return x, y, a.height_m, yaw
 
 
-def run(io, vlm, max_steps=MAX_STEPS, actions_per_call=1):
+def run(io, vlm, max_steps=MAX_STEPS, actions_per_call=1, system_text=None, state_extra=lambda: ''):
+    """system_text and state_extra: other tasks (stress suite) with the same loop."""
     out = dict(claimed_success=False, failure='step_limit', skills=[], steps=[], actions_per_call=actions_per_call)
     schema = step_schema(actions_per_call)
     cam = io.camera()
     n = 'ONE action' if actions_per_call == 1 else f'1 to {actions_per_call} actions, run in order without a new image between them'
     base = cam.to_pixel(0, 0, 0)
-    system = SYSTEM.format(n=n, w=cam.width, h=cam.height, ppm=cam.fx / cam.position[2] / 100, steps=max_steps, bu=base[0], bv=base[1])
+    system = (system_text or SYSTEM).format(n=n, w=cam.width, h=cam.height, ppm=cam.fx / cam.position[2] / 100, steps=max_steps, bu=base[0], bv=base[1])
     notes, history, last, i = 'none yet', [], 'home (ok)', 0
     while i < max_steps:
         io.status(f'step {i + 1}: VLM is choosing')
-        state = describe_state(io.tip_pose(), cam, io.gripper_width(), last)
+        state = describe_state(io.tip_pose(), cam, io.gripper_width(), last) + state_extra()
         prompt = PROMPT.format(i=i + 1, steps=max_steps, state=state, notes=notes, n=n,
                                history='\n'.join(history) or 'nothing yet')
         try:

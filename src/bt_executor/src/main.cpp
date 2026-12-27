@@ -78,7 +78,8 @@ public:
     const auto locate = declare_parameter<std::string>("locate_service", "/agent/locate");
     const auto period = declare_parameter<int>("tick_period_ms", 10);
     period_ = std::chrono::milliseconds(std::max<int>(1, period));
-    rt_ = std::make_unique<Runtime>(*this, ns, locate);
+    const auto extended = declare_parameter<bool>("extended_nodes", false);
+    rt_ = std::make_unique<Runtime>(*this, ns, locate, extended);
 
     std::ifstream f(ament_index_cpp::get_package_share_directory("bt_executor") +
       "/trees/clear_table.xml");

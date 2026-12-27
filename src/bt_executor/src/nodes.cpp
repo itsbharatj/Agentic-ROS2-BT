@@ -225,6 +225,25 @@ CubePose parsePose(const json & j, const string & what)
   }
 }
 
+// Straight-line move of the fingertips, e.g. to carry a cube around an area.
+struct MoveVia : ArmLeaf
+{
+  MoveVia(const string & n, const BT::NodeConfig & c, Runtime & rt) : ArmLeaf(n, c, rt, "move_to") {}
+  static BT::PortsList providedPorts()
+  {
+    return {BT::InputPort<double>("x", "metres"), BT::InputPort<double>("y", "metres"),
+      BT::InputPort<double>("height", 0.15, "fingertip height, metres")};
+  }
+  Skill::Goal goal() override
+  {
+    CubePose p{need<double>(*this, "x"), need<double>(*this, "y"), need<double>(*this, "height"),
+      rt_.holding ? rt_.grasp_pose.yaw : 0.0};
+    auto g = poseGoal(p);
+    g.value = 0.12;  // lift straight up to here first
+    return g;
+  }
+};
+
 class LocateObjects : public ArmLeaf
 {
 public:
@@ -324,15 +343,23 @@ private:
     }
     if (!j.contains("box")) throw std::runtime_error("objects_json needs \"box\"");
     rt_.box = parsePose(j["box"], "box");
+    rt_.boxes.clear();
+    if (j.contains("boxes") && j["boxes"].is_object()) {
+      for (const auto & [name, p] : j["boxes"].items()) rt_.boxes[name] = parsePose(p, name);
+    }
     std::deque<Cube> cubes;
     json names = json::array(), ignored = json::array();
     for (const auto & v : j["cubes"]) {
       const Cube c{v.at("name").get<string>(), parsePose(v, "a cube")};
       // Already in the box: nothing to do.
-      const double dx = c.pose.x - rt_.box->x, dy = c.pose.y - rt_.box->y;
-      const double cs = std::cos(rt_.box->yaw), sn = std::sin(rt_.box->yaw);
-      const double h = rt_.limits.box_inner / 2;
-      if (std::abs(cs * dx + sn * dy) < h && std::abs(-sn * dx + cs * dy) < h) {
+      const auto inside = [&](const CubePose & b) {
+          const double dx = c.pose.x - b.x, dy = c.pose.y - b.y;
+          const double cs = std::cos(b.yaw), sn = std::sin(b.yaw), h = rt_.limits.box_inner / 2;
+          return std::abs(cs * dx + sn * dy) < h && std::abs(-sn * dx + cs * dy) < h;
+        };
+      if (inside(*rt_.box) || std::any_of(rt_.boxes.begin(), rt_.boxes.end(),
+        [&](const auto & b) {return inside(b.second);}))
+      {
         ignored.push_back(c.name);
       } else {
         cubes.push_back(c);
@@ -354,14 +381,33 @@ private:
   std::shared_future<Locate::Response::SharedPtr> future_;
 };
 
+// First queued cube whose name is in "a;b;c"; an empty list means any cube.
+std::deque<Cube>::iterator findCube(std::deque<Cube> & queue, const string & only)
+{
+  if (only.empty()) return queue.begin();
+  std::vector<string> names;
+  for (const auto & p : BT::splitString(only, ';')) {
+    const string n(p);
+    const auto a = n.find_first_not_of(' ');
+    if (a != string::npos) names.push_back(n.substr(a, n.find_last_not_of(' ') - a + 1));
+  }
+  return std::find_if(queue.begin(), queue.end(), [&](const Cube & c) {
+             return std::find(names.begin(), names.end(), c.name) != names.end();
+           });
+}
+
 struct HasNextCube : BT::ConditionNode
 {
   HasNextCube(const string & n, const BT::NodeConfig & c, Runtime & rt)
   : ConditionNode(n, c), rt_(rt) {}
-  static BT::PortsList providedPorts() {return {};}
+  static BT::PortsList providedPorts()
+  {
+    return {BT::InputPort<string>("only", "", "look only for these cubes, names separated by ;")};
+  }
   NodeStatus tick() override
   {
-    return rt_.queue.empty() ? NodeStatus::FAILURE : NodeStatus::SUCCESS;
+    return findCube(rt_.queue, need<string>(*this, "only")) == rt_.queue.end() ?
+           NodeStatus::FAILURE : NodeStatus::SUCCESS;
   }
   Runtime & rt_;
 };
@@ -372,15 +418,17 @@ struct NextCube : BT::SyncActionNode, EventDetails
   : SyncActionNode(n, c), rt_(rt) {}
   static BT::PortsList providedPorts()
   {
-    return {BT::OutputPort<string>("cube", "cube name"),
+    return {BT::InputPort<string>("only", "", "take only one of these cubes, names separated by ;"),
+      BT::OutputPort<string>("cube", "cube name"),
       BT::OutputPort<CubePose>("pose", "cube pose, for Approach and Grasp")};
   }
   NodeStatus tick() override
   {
     details = json::object();
-    if (rt_.queue.empty()) return NodeStatus::FAILURE;
-    const Cube c = rt_.queue.front();
-    rt_.queue.pop_front();
+    const auto it = findCube(rt_.queue, need<string>(*this, "only"));
+    if (it == rt_.queue.end()) return NodeStatus::FAILURE;
+    const Cube c = *it;
+    rt_.queue.erase(it);
     rt_.cube = c.name;
     setOutput("cube", c.name);
     setOutput("pose", c.pose);
@@ -428,11 +476,88 @@ struct RecordFailure : BT::SyncActionNode, EventDetails
   }
   Runtime & rt_;
 };
+
+struct BoxPose : BT::SyncActionNode, EventDetails
+{
+  BoxPose(const string & n, const BT::NodeConfig & c, Runtime & rt)
+  : SyncActionNode(n, c), rt_(rt) {}
+  static BT::PortsList providedPorts()
+  {
+    return {BT::InputPort<string>("box", "box name"),
+      BT::OutputPort<CubePose>("pose", "box centre, for PlaceAt")};
+  }
+  NodeStatus tick() override
+  {
+    const auto name = need<string>(*this, "box");
+    details = {{"box", name}};
+    const auto it = rt_.boxes.find(name);
+    if (it == rt_.boxes.end()) {
+      details["failure_code"] = "box_not_seen";
+      rt_.failure("box_not_seen");
+      return NodeStatus::FAILURE;
+    }
+    setOutput("pose", it->second);
+    return NodeStatus::SUCCESS;
+  }
+  Runtime & rt_;
+};
+
+struct AreaClear : BT::ConditionNode
+{
+  AreaClear(const string & n, const BT::NodeConfig & c, Runtime & rt) : ConditionNode(n, c), rt_(rt) {}
+  static BT::PortsList providedPorts() {return {};}
+  NodeStatus tick() override {return rt_.areaClear() ? NodeStatus::SUCCESS : NodeStatus::FAILURE;}
+  Runtime & rt_;
+};
+
+// Ticks its child all the time; while the area is not clear, skills below it are stopped (see
+// SkillRunner), so the child stays RUNNING and goes on where it was.
+struct PauseUnlessClear : BT::DecoratorNode
+{
+  PauseUnlessClear(const string & n, const BT::NodeConfig & c, Runtime & rt)
+  : DecoratorNode(n, c), rt_(rt) {}
+  static BT::PortsList providedPorts() {return {};}
+
+  NodeStatus tick() override
+  {
+    setStatus(NodeStatus::RUNNING);
+    const bool clear = rt_.areaClear(), outer = rt_.paused;
+    if (clear == paused_) report(!clear);
+    if (!clear && rt_.sensorAlive()) rt_.touch();  // waiting for a live sensor is not a stuck tree
+    rt_.paused = outer || !clear;
+    const auto s = child_node_->executeTick();
+    rt_.paused = outer;
+    if (BT::isStatusCompleted(s)) resetChild();
+    return s;
+  }
+
+  void halt() override
+  {
+    if (paused_) report(false);
+    DecoratorNode::halt();
+  }
+
+private:
+  void report(bool paused)
+  {
+    paused_ = paused;
+    rt_.event({{"node", "_safety"}, {"name", "pause"}, {"from", paused ? "IDLE" : "RUNNING"},
+        {"to", paused ? "RUNNING" : "SUCCESS"}, {"auto", true}, {"owner_uid", UID()},
+        {"sensor_alive", rt_.sensorAlive()}});
+  }
+  Runtime & rt_;
+  bool paused_ = false;
+};
 }  // namespace
 
-const std::vector<LeafDoc> & leafDocs()
+bool isExtendedPort(const string & node, const string & port)
 {
-  static const std::vector<LeafDoc> docs = {
+  return port == "only" && (node == "NextCube" || node == "HasNextCube");
+}
+
+std::vector<LeafDoc> leafDocs(bool extended)
+{
+  std::vector<LeafDoc> docs = {
     {"LocateObjects", "Take a picture and find the cubes still on the table and the box. Refills "
       "the cube queue. SUCCESS whenever the look worked, even with 0 cubes (check HasNextCube); "
       "FAILURE if looking failed. Each look is slow and costs money; looks are capped. Put Home "
@@ -452,7 +577,18 @@ const std::vector<LeafDoc> & leafDocs()
     {"MarkDone", "Note that this cube was put in the box.", false},
     {"RecordFailure", "Note that this cube failed and is skipped; the next look finds it again.",
       false},
+    {"BoxPose", "Get the pose of one box by name, as seen in the last look. FAILURE if that look did "
+      "not find the box.", false, true},
+    {"MoveVia", "Lift straight up to 0.12 if lower, then move the fingertips in a straight line to "
+      "(x, y, height), keeping what is held. FAILURE (no_plan) if out of reach, (dropped) if lost.",
+      true, true},
+    {"AreaClear", "Condition: SUCCESS while the intrusion sensor reports a clear area, FAILURE "
+      "during an intrusion or if the sensor is silent.", false, true},
   };
+  if (!extended) {
+    docs.erase(std::remove_if(docs.begin(), docs.end(), [](const auto & d) {return d.extended;}),
+      docs.end());
+  }
   return docs;
 }
 
@@ -470,5 +606,10 @@ void registerLeaves(BT::BehaviorTreeFactory & f, Runtime & rt)
   f.registerNodeType<ReplaySegment>("ReplaySegment", r);
   f.registerNodeType<MarkDone>("MarkDone", r);
   f.registerNodeType<RecordFailure>("RecordFailure", r);
+  if (!rt.extended) return;
+  f.registerNodeType<BoxPose>("BoxPose", r);
+  f.registerNodeType<MoveVia>("MoveVia", r);
+  f.registerNodeType<AreaClear>("AreaClear", r);
+  f.registerNodeType<PauseUnlessClear>("PauseUnlessClear", r);
 }
 }  // namespace bt_executor

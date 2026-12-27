@@ -146,7 +146,7 @@ class Run:
     def planned(self):
         """Episode stems in the manifest, in scene order."""
         return [f"s{s['index']:02d}_{s['phase']}_{p}" for s in dicts(as_dict(self.manifest[0]).get('scenes'))
-                if isinstance(s.get('index'), int) and 'phase' in s for p in POLICIES]
+                if isinstance(s.get('index'), int) and 'phase' in s for p in s.get('policies') or POLICIES]
 
     def marker(self):
         """(stem, time) of the episode the runner is working on, from before_episode/episode."""
