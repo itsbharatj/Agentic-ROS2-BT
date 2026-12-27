@@ -1,5 +1,7 @@
 """The real skill server against kinematic fakes of the controllers and the planner. No simulator, no MoveIt."""
 import math
+import subprocess
+import sys
 import threading
 import time
 from types import SimpleNamespace
@@ -30,7 +32,7 @@ class Cell(Node):
     def __init__(self):
         super().__init__('fake_cell')
         self.q = dict(zip(NAMES, S.HOME + [0.0375, 0.0375]))
-        self.log, self.gen, self.held = [], {'arm': 0, 'gripper': 0}, False
+        self.gen, self.held = {'arm': 0, 'gripper': 0}, False
         g = ReentrantCallbackGroup()
         self.pub = self.create_publisher(JointState, '/joint_states', 20)
         self.create_timer(0.01, self.publish, callback_group=g)
@@ -39,10 +41,9 @@ class Cell(Node):
                          execute_callback=lambda h, p=part: self.run(p, h), cancel_callback=lambda _h: CancelResponse.ACCEPT)
 
     def publish(self):
-        m = JointState(name=NAMES, position=[float(self.q[n]) for n in NAMES])
+        m = JointState(name=NAMES, position=[float(self.q[n]) for n in NAMES], effort=[float(self.held)] * len(NAMES))
         m.header.stamp = self.get_clock().now().to_msg()
         self.pub.publish(m)
-        self.log.append((time.time(), *fk_down([self.q[n] for n in S.ARM])[:3], self.q['joint7'] * 2))
 
     def put(self, name, v):
         if name in S.FINGERS:
@@ -79,6 +80,29 @@ class Cell(Node):
             time.sleep(0.004)
 
 
+class Watch(Node):
+    """The test's view of the fake cell. Times are those of the cell, so a slow test process does not distort them."""
+
+    def __init__(self):
+        super().__init__('watch')
+        self.log, self.held = [], False
+        self.create_subscription(JointState, '/joint_states', self.on_state, 500)
+        self.sensor = self.create_publisher(Bool, '/safety/intrusion', 10)
+
+    def on_state(self, m):
+        q = dict(zip(m.name, m.position))
+        self.held = bool(m.effort[0])
+        self.log.append((m.header.stamp.sec + m.header.stamp.nanosec * 1e-9, *fk_down([q[n] for n in S.ARM])[:3], q['joint7'] * 2))
+
+
+def run_cell():
+    """The fake cell in a process of its own: in the test's process it froze for up to 0.2 s whenever the test was busy."""
+    rclpy.init()
+    ex = MultiThreadedExecutor(4)
+    ex.add_node(Cell())
+    ex.spin()
+
+
 def line(start, goal, seconds=0.8, n=40):
     t = JointTrajectory(joint_names=S.ARM)
     for k in range(1, n + 1):
@@ -94,7 +118,8 @@ def line(start, goal, seconds=0.8, n=40):
 def cell(tmp_path_factory):
     rclpy.init(args=['--ros-args', '-p', 'safety_stop:=true', '-p',
                      f"recordings_dir:={tmp_path_factory.mktemp('rec')}", '-p', 'initial_boxes:=[0.28, 0.30, 0.0, 0.28, -0.27, 0.0]'])
-    c, s = Cell(), S.SkillServer()
+    p = subprocess.Popen([sys.executable, __file__])
+    c, s = Watch(), S.SkillServer()
     s.apply_scene = lambda _msg: None
     s.plan_line = lambda q, xyz, yaw, avoid=True: line(q, ik_down(*xyz, yaw), 0.5)
     real = s.plan_joints
@@ -107,11 +132,12 @@ def cell(tmp_path_factory):
     ex = MultiThreadedExecutor(8)
     ex.add_node(c), ex.add_node(s)
     threading.Thread(target=ex.spin, daemon=True).start()
-    c.sensor = c.create_publisher(Bool, '/safety/intrusion', 10)
-    end = time.time() + 10
-    while len(s.state) < 8 and time.time() < end:
+    end = time.time() + 20
+    while (len(s.state) < 8 or not s.arm.server_is_ready() or not s.hand.server_is_ready()) and time.time() < end:
         time.sleep(0.02)
     yield c, s
+    p.kill()
+    p.wait()
     ex.shutdown()
     rclpy.shutdown()
 
@@ -193,3 +219,7 @@ def test_move_to_can_lift_first(cell):
     assert all(math.dist(p[:2], CUBE) < 0.01 for p in path if p[2] < 0.10)
     assert math.dist(path[-1], (0.40, -0.10, 0.15)) < 0.005
     assert call(s, 'home').success
+
+
+if __name__ == '__main__':
+    run_cell()
