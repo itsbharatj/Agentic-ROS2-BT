@@ -126,12 +126,21 @@ LOCATE_PROMPT = '''{views}
 On the floor stand several grocery items and an open basket.
 
 THE ROBOT'S INSTRUCTION: "{instruction}"
-
-Report every item (not the basket, not the robot) and mark exactly one as the target of the instruction. Read the labels, \
-mostly legible in the right view, to tell similar items apart. If the target is not visible, mark none.
+{memory}
+Report every item, on the floor and inside the basket (not the basket itself, not the robot), and mark the target of the instruction. \
+Read the labels, mostly legible in the right view, to tell similar items apart. Mark an item only if it really is the target, not because \
+it is the most similar one left. If the target is not visible, mark none.
 For every item mark the centre of its very top in BOTH views. It must be the same physical spot, because its height is measured \
 from the two marks. For an item that lies flat this is the middle of its upper face. Then mark the 4 corners asked for in the left view.
 For the basket mark the 4 outer corners of its rim in the left view, not its floor or its outside wall. Set it to null only if it is not visible.'''
+
+
+# vlm_only has its notes and history. A look of vlm_bt gets the same kind of memory: what the previous looks of this run reported.
+MEMORY = '''
+EARLIER IN THIS RUN: the target was identified as "{name}", with its top at {at} in the left view. The robot has probably tried since then to pick up \
+that very item and put it into the basket. Items reported then ([left view], [right view] of their tops): {items}.
+An item in the basket often shows only its lid. Then tell which one it is by what is missing on the floor.
+'''
 
 
 def rectangle(corners, view, z):
@@ -324,6 +333,7 @@ class BasketTask:
         if not m:
             raise ValueError(f'not a basket instruction: {instruction!r}')
         self.instruction, self.target = instruction, m[1].replace(' ', '_')
+        self.memory = ''  # of one episode; make a new task for the next one
 
     @staticmethod
     def views(view):
@@ -331,8 +341,12 @@ class BasketTask:
 
     # -- vlm_bt
     def locate(self, vlm, image, view):
-        prompt = LOCATE_PROMPT.format(views=self.views(view), instruction=self.instruction)
+        prompt = LOCATE_PROMPT.format(views=self.views(view), instruction=self.instruction, memory=self.memory)
         seen, rec = vlm.ask('locate', LOCATE_SYSTEM, prompt, FloorSeen, image)
+        target = next((o for o in seen.objects if o.is_target and o.where == 'floor'), None)
+        if target and not self.memory:
+            items = '; '.join(f'{o.name} {json.dumps(o.top_left_view)}, {json.dumps(o.top_right_view)}' for o in seen.objects if o.where == 'floor')
+            self.memory = MEMORY.format(name=target.name, at=json.dumps(target.top_left_view), items=items)
         return measure(seen, view, self.target), seen, rec
 
     @staticmethod

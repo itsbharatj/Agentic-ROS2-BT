@@ -104,3 +104,8 @@ def test_scenes():
     assert s[0]['cubes'].keys() == {'alphabet_soup'} and s[12]['task'] == 2 and s[12]['init'] == 1
     assert expected_reuse(s[:10]) == 6
     assert all(math.dist(x['box'][:2], (0, 0.26)) < 0.03 for x in s)
+
+
+def test_wrong_item_in_basket_is_counted():
+    from libero_bridge.summary import wrong_in_basket
+    assert wrong_in_basket(dict(box=[0, 0.26, 0], others=dict(can=[0.02, 0.24, 0.1], milk=[0.1, -0.2, 0.07]))) == ['can']

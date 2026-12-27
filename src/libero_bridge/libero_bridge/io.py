@@ -8,6 +8,8 @@ from agentic_policy.ros_io import InfraError, Referee, RosIO, to_bgr
 from sensor_msgs.msg import Image
 from std_srvs.srv import Trigger
 
+from .summary import wrong_in_basket
+
 
 class LiberoIO(RosIO):
     """RosIO with two cameras in one image, and simulated time that only advances on request."""
@@ -69,6 +71,12 @@ class LiberoReferee(Referee):
             {k: scene[k] for k in ('task', 'init', 'bddl', 'init_file', 'env_class') if k in scene})), 120.0)
         if not r.success:
             raise InfraError(f'reset failed: {r.message}')
+
+    def truth(self):
+        """LIBERO's success flag looks only at the target. Also note wrong items that ended up in the basket."""
+        d = super().truth()
+        d['wrong_in_basket'] = wrong_in_basket(d)
+        return d
 
 
 __all__ = ['LiberoIO', 'LiberoReferee']

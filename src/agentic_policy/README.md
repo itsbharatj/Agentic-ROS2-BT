@@ -43,6 +43,10 @@ Read this before comparing the policies.
 - vlm_bt uses the composite skills (approach, grasp, carry, place_at), vlm_only the primitives (move_to, set_gripper,
   home). The comparison therefore includes the skills' built-in checks, not only the use of a tree.
 
+## Other tasks
+`basket.BasketTask` holds the prompts, measurements and grasp rule for LIBERO's basket tasks, for both policies; the policies take it as `task`.
+Without it they run the cube task as before. See `src/libero_bridge/README.md`.
+
 ## Log files
 One try at an episode is an *attempt*. `<run-dir>` holds `episodes/<episode>.json` (result) or `.infraN` (broken off),
 `vlm/<episode>/calls.jsonl` (all attempts of an episode, appended), `events/<attempt_id>.jsonl` and `videos/<episode>.mp4`.

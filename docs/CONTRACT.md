@@ -88,3 +88,8 @@ Every skill enforces workspace, joint and speed limits. Skills are serialised: o
 Reads run directories written by agentic_policy; read-only, no robot control. Works live during a run and on finished runs, with or without ROS running.
 Run directory: manifest.json, episodes/<id>.json (result), episodes/<id>.infraN (not counted, must be shown as such), vlm/<id>/calls.jsonl + images/, library/, videos/<id>.mp4, report/.
 Every view has a machine-readable equivalent, so agents and people read the same facts.
+
+## LIBERO cell (package libero_bridge)
+Same skills, action type, result fields and executor services. Differences: world = LIBERO's world frame (floor z = 0, robot base at x = -0.6); `home` is also the
+pose from which the hand camera looks at the scene; `/overhead/image` is that hand camera and `/front/image` the fixed one, both taken on request (`/sim/look`);
+simulated time advances only with robot actions; `/sim/reset` takes {"task", "init"}; `in_box` follows LIBERO's check_success. "cubes" holds the one target.

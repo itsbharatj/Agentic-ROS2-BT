@@ -20,5 +20,6 @@ setup(
         'bridge = libero_bridge.server:main',
         'experiment = libero_bridge.experiment:main',
         'scripted = libero_bridge.scripted:main',
+        'summary = libero_bridge.summary:main',
     ]},
 )

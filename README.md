@@ -59,11 +59,11 @@ Eight cubes sorted into two boxes, with faults injected during the run. Here bot
 | Part | State |
 |---|---|
 | Behavior tree executor | Done; 68 tests pass against mock skills |
-| Policies, experiment runner, report | Done; 64 tests pass with a fake VLM |
+| Policies, experiment runner, report | Done; 71 tests pass with a fake VLM |
 | Simulated YAM cell and skills | Done; scripted run with known cube poses boxed 40 of 40 cubes over 10 scenes |
 | Web console | Done; 61 tests pass on fake runs |
 | Stress suite: long tasks with faults, safety, plan approval | Done; first experiment, 48 runs |
-| LIBERO basket tasks | In progress |
+| LIBERO basket tasks | Skills done: scripted run with known poses 10 of 10 tasks, 50 of 50 over 5 runs, 4 of them with added error. One pilot task per policy; comparison not run yet |
 | LIBERO-Pro 2.0 mid-task disturbances | Planned |
 
 ## How it works
@@ -95,6 +95,7 @@ Policies never see simulator ground truth; only scene reset and scoring do. Gras
 | `yam_skills` | The arm's skills as ROS 2 actions |
 | `bt_executor` | BehaviorTree.CPP runner and validator |
 | `agentic_policy` | VLM client, both policies, experiment runner, report ([details](src/agentic_policy/README.md)) |
+| `libero_bridge` | LIBERO's basket tasks behind the same skills ([details](src/libero_bridge/README.md)) |
 | `agentic_web` | Web console, JSON API and log CLI ([details](src/agentic_web/README.md)) |
 
 `docs/CONTRACT.md` defines every interface, frame and unit.

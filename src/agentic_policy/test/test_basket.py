@@ -107,3 +107,16 @@ def test_vlm_only_marks():
         go(mark_left_view=left)
     with pytest.raises(ValueError, match='height_m'):
         go(height_m=2.0)
+
+
+def test_later_looks_remember_the_target(tmp_path):
+    from agentic_policy.vlm import FakeVLM
+    looks = [scene(seen('blue can', 0.05, -0.1, 0.076, (.063, .063), True), seen('red can', -0.15, 0.06, 0.076, (.063, .063))).model_dump(),
+             scene(seen('blue can', 0.0, 0.26, 0.09, (.063, .063), True, 'in_basket')).model_dump()]
+    vlm, task = FakeVLM(tmp_path, lambda *_: looks.pop(0)), B.BasketTask(INSTRUCTION)
+    image = np.zeros((720, 1440, 3), np.uint8)
+    first, second = task.locate(vlm, image, views())[0], task.locate(vlm, image, views())[0]
+    assert first['cubes'] and second['in_box'] == ['tomato_sauce'] and not second['cubes']
+    prompts = [c['prompt'] for c in vlm.calls]
+    assert 'EARLIER' not in prompts[0] and 'identified as "blue can"' in prompts[1] and 'red can [' in prompts[1]
+    assert B.BasketTask(INSTRUCTION).memory == ''
