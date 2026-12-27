@@ -54,6 +54,20 @@ Eight cubes sorted into two boxes, with faults injected during the run. Here bot
 
 [Results](docs/results/stress1/report.md), [protocol](docs/STRESS_SUITE.md).
 
+### LIBERO basket tasks
+
+Ten tasks ("pick up the X and place it in the basket") from two starting layouts, 20 runs per policy.
+
+| | `vlm_bt` | `vlm_only` |
+|---|---|---|
+| Right item in, no wrong item | 19 of 20 | 20 of 20 |
+| Mean time | **34 s** | 53 s |
+| Mean VLM calls | **2.4** | 9.1 |
+
+Success is about equal; the tree is faster because it asks the VLM less often. In the one failure the item stuck to the gripper,
+and this project's code rejected the VLM's correct report of it. Not comparable with published LIBERO scores.
+[Results](docs/results/libero1/report.md), [protocol](docs/LIBERO.md).
+
 ## Status
 
 | Part | State |
@@ -63,7 +77,7 @@ Eight cubes sorted into two boxes, with faults injected during the run. Here bot
 | Simulated YAM cell and skills | Done; scripted run with known cube poses boxed 40 of 40 cubes over 10 scenes |
 | Web console | Done; 61 tests pass on fake runs |
 | Stress suite: long tasks with faults, safety, plan approval | Done; first experiment, 48 runs |
-| LIBERO basket tasks | Skills done: scripted run with known poses 10 of 10 tasks, 50 of 50 over 5 runs, 4 of them with added error. One pilot task per policy; comparison not run yet |
+| LIBERO basket tasks | Done; first comparison, 40 runs |
 | LIBERO-Pro 2.0 mid-task disturbances | Planned |
 
 ## How it works
