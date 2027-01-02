@@ -1,6 +1,6 @@
-# LIBERO-Pro 2.0 disturbances: proposed protocol
+# LIBERO-Pro 2.0 disturbances: protocol
 
-Status: **proposal, for review. No comparison has been run.** Nothing below was chosen from results of a policy.
+Status: **fixed before the comparison, which has not been run yet.** Nothing below was chosen from results of a policy. Later changes are listed at the end.
 
 LIBERO-Pro 2.0 disturbs LIBERO tasks while they run. This uses its own simulator, task files and initial states for `libero_object`
 ("pick up the X and place it in the basket"). The question: when something goes wrong during the task, does a VLM-written tree help, compared with a VLM that
@@ -66,7 +66,7 @@ Left after 1 to 3: D01, D02, D11, D13, D15, D16, D17, D18. After rule 4: **D01**
 
 - `vlm_bt` and `vlm_skills`: BASE and the six cases, tasks 1 and 8, state 20. 14 scenes each, 12 of them disturbed.
 - `vlm_only`: BASE and the six cases, task 1, state 20. 7 scenes.
-- 35 episodes. The policies take turns in going first. States 10, 11, 12 and 48 were used for development and the pilot, and are left out.
+- 35 episodes. `vlm_bt` and `vlm_skills` take turns in going first. `vlm_only` runs afterwards on its own, so its times are less comparable. States 10, 11, 12 and 48 were used for development and the pilot, and are left out.
 - Every episode starts without a stored tree and without recordings, so episodes do not depend on their order.
 - Infrastructure failures and usage limits are not results. Such an episode is run again, and the number is reported.
 - No changes to code or prompts during the run.
@@ -131,3 +131,7 @@ Results here must not be pooled with `docs/results/libero1`.
 - Home is 4 cm higher and 5 cm nearer to the basket, so that the basket stays in view after D02.
 - The tree prompt's facts were reworded, to be shared with `vlm_skills`.
 - Camera calibration is the one before the disturbance, for all policies.
+
+## Changes after the protocol was fixed
+
+None yet.
