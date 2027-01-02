@@ -87,6 +87,8 @@ will then carry it out step by step.'''
 class Session:
     """Runs one action. -> record with one entry per VLM step; automatic steps are merged into it."""
 
+    release = RELEASE
+
     def __init__(self, io, task, looker, first):
         self.io, self.task, self.looker = io, task, looker
         self.objects, self.look_step = first, 0
@@ -181,7 +183,7 @@ class Session:
         if not self.holding:
             return self.refuse(rec, 'not_holding')
         rec['over'] = a.box
-        self._skill(rec, 'place_at', x=b['x'], y=b['y'], z=RELEASE, yaw=b['yaw'], record_as=a.recording or '')
+        self._skill(rec, 'place_at', x=b['x'], y=b['y'], z=self.release, yaw=b['yaw'], record_as=a.recording or '')
         if rec['message'].startswith('recorded '):
             rec['message'] = f'recorded as {a.recording}'  # without the path
 

@@ -7,6 +7,7 @@ rays of a marked spot meet. Object heights come from that measurement. Nothing h
 import json
 import math
 import re
+import time
 from dataclasses import dataclass
 from typing import List, Literal, Optional
 
@@ -40,6 +41,7 @@ class TwoViews:
     """Two calibrated cameras shown side by side in one image: left looks down, right looks from the front."""
     left: Camera
     right: Camera
+    instruction: str = ''  # as the cell states it now, if it can change during a run
 
     @property
     def width(self):
@@ -163,7 +165,7 @@ def rectangle(corners, view, z):
 
 def measure(seen, view, target_name):
     """FloorSeen -> the dict that the tree executor and the library work with (docs/CONTRACT.md), "cubes" holding the target."""
-    problems, others, cubes, in_box, box, error = [], [], [], [], None, ''
+    problems, others, cubes, in_box, box, error, held = [], [], [], [], None, '', False
     if seen.basket is not None:
         try:
             x, y, yaw, a, b = rectangle(seen.basket.corners_left_view, view, RIM)
@@ -180,7 +182,7 @@ def measure(seen, view, target_name):
             if o.is_target and o.where == 'in_basket':
                 in_box.append(target_name)
             elif o.is_target:
-                error = 'the target is reported as held although the arm is home'
+                held = True
             continue
         try:
             x, y, top, gap = view.point(o.top_left_view, o.top_right_view)
@@ -195,7 +197,27 @@ def measure(seen, view, target_name):
         d = dict(name=target_name if o.is_target else o.name, x=x, y=y, z=grasp_height(top), yaw=yaw, top=top, size=[a, b], ray_gap=gap)
         (cubes if o.is_target else others).append(d)
     return dict(cubes=[] if error else cubes, in_box=in_box, box=box, others=others, problems=problems, unexpected_objects=[],
-                error=error)
+                error=error, held=held and not error)
+
+
+def drop_again(io, box):
+    """The look saw the target at the gripper although nothing should be held: it clings to an open finger. Close on it and, if
+    the fingers meet something, drop it over the basket once more. Plain moves only, the ones vlm_only has. -> skill results"""
+    calls = [('set_gripper', dict(value=0.0))]
+    over = dict(x=box['x'], y=box['y'], yaw=box['yaw'])
+    drop = [('move_to', dict(over, z=SAFE_HELD)), ('move_to', dict(over, z=RELEASE)), ('set_gripper', dict(value=OPEN)),
+            ('move_to', dict(over, z=SAFE_HELD)), ('home', {})]
+    done = []
+    while calls:
+        name, kw = calls.pop(0)
+        t0 = time.time()
+        r = dict(io.skill(name, **kw), skill=name, cube=None, auto=True, wall_start=t0, wall_end=time.time())
+        done.append(r)
+        if len(done) == 1:
+            calls = drop if r['success'] and (r['gripper_width'] or 0) > 0.01 else [('home', {})]
+        elif not r['success'] and name != 'home':
+            calls = [('home', {})]
+    return done
 
 
 def grasp_height(top):
@@ -242,25 +264,29 @@ def choose_grasp(obj, others, box=None, other_axis=False):
 
 
 # ---- tree planning (vlm_bt) ----------------------------------------------------------------------------------------
+# The facts about the skills, word for word the same for vlm_bt and vlm_skills
+FACTS = '''- A look finds the item of the instruction by itself and never returns the others, which must stay where they are. It measures where the item \
+and the basket stand, and the right grasp height and yaw. What it measured is not updated until the next look.
+- The items differ in size, height and place from run to run.
+- The basket's rim is {rim} m high. An item hangs below the fingertips by as much as it was high when it was gripped, up to 0.165 m.
+- Carry always ends in one single fixed arm pose above the height of the rim, whatever was grasped and wherever it was.
+- Placing starts and ends at that same carry pose, goes over the basket at carry height and then down to the release height. \
+A release height of {release} suits every item: the tallest one still hangs clear of the floor, and the fingers stay above the rim.
+- Placing and replaying report a failure if the item did not leave the gripper. It is then still held at the carry pose.
+- A recorded place motion can be replayed. A recording belongs to one position of the basket. If a look finds the basket elsewhere, the \
+recording is removed and must be made again.
+- Any step can fail: a grasp can miss, an item can be dropped, a recording may not exist yet. Items and basket can be somewhere else than at the last look.
+- One run may look at most {max_looks} times.'''
+
 PLAN_PROMPT = '''{views}
 
 TASK: "{instruction}". On later runs the same tree is used for other items: each run names one item to put into the basket.
 
 FACTS
 - The available nodes were made for cubes and a box. Here "cube" means the one item named by the current instruction and "box" \
-means the basket. LocateObjects finds that item by itself and never returns the others, which must stay where they are.
-- The items differ in size, height and place from run to run. The pose from NextCube already holds the right grasp height and yaw.
-- The basket is static during a run; its rim is {rim} m high. An item hangs below the fingertips by as much as it was high when it was \
-gripped, up to 0.165 m.
-- "Carry" always ends in one single fixed arm pose above the height of the rim, whatever was grasped and wherever it was.
-- "PlaceAt" starts and ends at that same carry pose, goes over the basket at carry height and then down to release_height. \
-A release_height of {release} suits every item: the tallest one still hangs clear of the floor, and the fingers stay above the rim.
-- A recorded motion replays without planning. A recording belongs to this environment. If the basket has moved, the recording is \
-removed and must be made again.
-- Any step can fail: a grasp can miss, an item can be dropped, a recording may not exist yet.
+means the basket. LocateObjects is the look, PlaceAt places, ReplaySegment replays.
+{facts}
 - The tree is stored and run again, unchanged, on later runs.
-
-- One run may look at most {{max_looks}} times.
 
 AVAILABLE NODES (JSON)
 {{nodes}}
@@ -316,6 +342,8 @@ ACTIONS
 - set_gripper: opening_m {open} = open (home opens to this too), 0 = close. Closing stops at the item: a width well above 0 means it is \
 held, near 0 means the grasp missed.
 - home: arm up to the pose where the left view shows the whole scene, gripper OPENS (drops a held item).
+  An item can cling to an open finger. If you still see it at the gripper after a drop, close the gripper to hold it again, and drop it over the \
+basket once more.
 - done: ends the episode. Use it only when a clear view shows the item inside the basket.
 
 A usual cycle: move_to above the item at {se} with both marks, its edge and the gripper open; move_to straight down to the grasp height with no \
@@ -339,8 +367,18 @@ class BasketTask:
     def views(view):
         return VIEWS.format(w=view.width, h=view.height, half=view.left.width)
 
+    def update(self, view):
+        """Follow the cell if it words the instruction differently now."""
+        self.instruction = view.instruction or self.instruction
+
+    drop_again = staticmethod(drop_again)
+
+    def facts(self, max_looks):
+        return FACTS.format(rim=RIM, release=RELEASE, max_looks=max_looks)
+
     # -- vlm_bt
     def locate(self, vlm, image, view):
+        self.update(view)
         prompt = LOCATE_PROMPT.format(views=self.views(view), instruction=self.instruction, memory=self.memory)
         seen, rec = vlm.ask('locate', LOCATE_SYSTEM, prompt, FloorSeen, image)
         target = next((o for o in seen.objects if o.is_target and o.where == 'floor'), None)
@@ -356,7 +394,7 @@ class BasketTask:
     def plan_prompt(self, view, cube_prompt):
         """Same syntax example as the cube task."""
         example = cube_prompt[cube_prompt.index('SYNTAX EXAMPLE'):cube_prompt.index('DO THIS')]
-        return PLAN_PROMPT.format(views=self.views(view), instruction=self.instruction, rim=RIM, release=RELEASE) + '\n' + example + PLAN_TAIL.lstrip()
+        return PLAN_PROMPT.format(views=self.views(view), instruction=self.instruction, facts=self.facts('{max_looks}')) + '\n' + example + PLAN_TAIL.lstrip()
 
     # -- vlm_only
     @staticmethod
@@ -369,6 +407,7 @@ class BasketTask:
             actions=(List[Action], Field(min_length=1, max_length=actions_per_call)))
 
     def system(self, view, n, steps):
+        self.update(view)
         return STEP_SYSTEM.format(
             n=n, instruction=self.instruction, views=self.views(view), depth=GRASP_DEPTH, low=Z_LOW, open=OPEN, width=MAX_WIDTH,
             fa=2 * FINGERS[0], fb=2 * FINGERS[1], ha=2 * HAND[0], hb=2 * HAND[1], palm=PALM, bx=BASKET[0], by=BASKET[1], op=OPENING, rim=RIM,

@@ -120,3 +120,112 @@ def test_later_looks_remember_the_target(tmp_path):
     prompts = [c['prompt'] for c in vlm.calls]
     assert 'EARLIER' not in prompts[0] and 'identified as "blue can"' in prompts[1] and 'red can [' in prompts[1]
     assert B.BasketTask(INSTRUCTION).memory == ''
+
+
+class HandIO:
+    """An item clings to the open gripper until it has been dropped `sticky` times."""
+
+    def __init__(self, sticky):
+        self.sticky, self.log, self.width = sticky, [], 0.08
+
+    def skill(self, name, value=0.0, **kw):
+        self.log.append((name, value, kw))
+        if name == 'set_gripper':
+            if value == 0:
+                self.width = 0.053 if self.sticky else 0.001
+            else:
+                self.width, self.sticky = 0.08, max(0, self.sticky - 1)
+        return dict(success=True, failure_code='', message='', gripper_width=self.width, sim_duration=1.0, plan_wall_s=0.0)
+
+    def image(self): return np.zeros((720, 1440, 3), np.uint8)
+    def camera(self): return views()
+    def status(self, _): pass
+
+
+def service(tmp_path, io, looks, max_looks=6):
+    from agentic_policy.library import Library
+    from agentic_policy.policy_vlm_bt import LocateService
+    from agentic_policy.vlm import FakeVLM
+    lib = Library(tmp_path / 'lib', tmp_path / 'rec')
+    lib.activate(lib.add(dict(box=[0.0, 0.26, 0.0], unexpected=0), '', dict(segments=[])))
+    return LocateService(io, FakeVLM(tmp_path / 'log', lambda *_: looks.pop(0)), lib, max_looks, B.BasketTask(INSTRUCTION))
+
+
+def held_and_in():
+    return (scene(seen('can', -0.05, 0.05, 0.25, (.063, .063), True, 'held')).model_dump(),
+            scene(seen('can', 0.0, 0.26, 0.09, (.063, .063), True, 'in_basket')).model_dump())
+
+
+def test_held_at_home_is_dropped_again(tmp_path):
+    held, inside = held_and_in()
+    assert B.measure(B.FloorSeen.model_validate(held), views(), 't')['held']
+    io = HandIO(sticky=1)
+    svc = service(tmp_path, io, [held, inside])
+    ok, found = svc.handle()
+    assert ok and found['in_box'] == ['tomato_sauce'] and svc.looks == 2
+    assert [c[0] for c in io.log] == ['set_gripper', 'move_to', 'move_to', 'set_gripper', 'move_to', 'home']
+    assert io.log[2][2]['z'] == B.RELEASE and len(svc.skills) == 6 and all(s['auto'] for s in svc.skills)
+
+
+def test_held_but_nothing_there_does_not_wave_the_arm_about(tmp_path):
+    held, inside = held_and_in()
+    io = HandIO(sticky=0)  # the VLM was wrong: the fingers meet nothing
+    svc = service(tmp_path, io, [held, held, inside])
+    ok, found = svc.handle()
+    assert not ok and 'clings' in found['error'] and [c[0] for c in io.log] == ['set_gripper', 'home']
+    assert svc.handle()[0]  # the tree may look again
+
+
+def test_all_policies_are_told_the_same():
+    from agentic_policy import policy_vlm_skills as S
+    t, v = B.BasketTask(INSTRUCTION), views()
+    facts = t.facts(6)
+    tree = t.plan_prompt(v, planner.PLAN_PROMPT).format(nodes='{}', max_looks=6)
+    skills = S.SYSTEM.format(instruction=INSTRUCTION, views=t.views(v), facts=facts, steps=40)
+    assert facts in tree and facts in skills and 'cling' in t.system(v, 'ONE action', 60)
+    v.instruction = 'please go on: ' + INSTRUCTION
+    assert 'please go on' in t.system(v, 'ONE action', 60) and t.target == 'tomato_sauce'
+
+
+class SkillIO(HandIO):
+    def __init__(self):
+        super().__init__(0)
+        self.where, self.miss = 'floor', 1
+
+    def gripper_width(self): return self.width
+
+    def skill(self, name, **kw):
+        self.log.append((name, 0, kw))
+        ok = True
+        if name == 'grasp':
+            ok, self.miss = not self.miss, 0
+            self.width = 0.05 if ok else 0.08
+        elif name in ('place_at', 'home', 'approach'):
+            if name == 'place_at' and self.width == 0.05:
+                self.where = 'in_basket'
+            self.width = 0.08
+        return dict(skill=name, success=ok, failure_code='' if ok else 'missed_grasp', message='ok', sim_duration=1.0, plan_wall_s=0.0,
+                    gripper_width=self.width)
+
+
+def test_vlm_skills_picks_after_a_miss(tmp_path):
+    from agentic_policy import policy_vlm_skills as S
+    from agentic_policy.library import Library
+    from agentic_policy.vlm import FakeVLM, inline_schema
+    assert '$ref' not in str(inline_schema(S.Step))
+    io = SkillIO()
+    plan = ['approach', 'grasp', 'carry', 'approach', 'grasp', 'carry', 'place', 'look', 'done']
+
+    def answer(purpose, prompt, _):
+        if purpose == 'locate':
+            return scene(seen('can', 0.0, 0.26, 0.09, (.063, .063), True, 'in_basket') if io.where == 'in_basket' else
+                         seen('can', 0.05, -0.1, 0.076, (.063, .063), True)).model_dump()
+        return dict(observation='', notes='', actions=[dict(action=plan.pop(0), recording='drop' if len(plan) == 2 else None)])
+    vlm = FakeVLM(tmp_path / 'log', answer)
+    out = S.run(io, vlm, Library(tmp_path / 'lib', tmp_path / 'rec'), B.BasketTask(INSTRUCTION))
+    assert out['claimed_success'] and io.where == 'in_basket' and len(vlm.calls) == 11
+    codes = [s['failure_code'] for s in out['skills']]
+    assert codes[1:3] == ['missed_grasp', 'not_holding'] and out['skills'][-1]['message'].endswith('the item is in the basket')
+    place = next(k for n, _, k in io.log if n == 'place_at')
+    assert place['z'] == B.RELEASE and place['record_as'] == 'drop'
+    assert 'missed_grasp' in vlm.calls[3]['prompt']

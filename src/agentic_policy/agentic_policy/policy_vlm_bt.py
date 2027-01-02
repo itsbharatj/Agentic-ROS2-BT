@@ -52,6 +52,7 @@ class LocateService:
         self.task = task or CUBES
         self.io, self.vlm, self.library, self.max_looks = io, vlm, library, max_looks
         self.primed, self.looks, self.log, self.vlm_error = None, 0, [], ''
+        self.skills = []  # what had to be moved for a look
         self.unavailable = None
         self.offered = {}  # cube -> [x, y, times offered there]; still there means the pick failed
         self.lock = threading.Lock()
@@ -75,6 +76,10 @@ class LocateService:
                 self.io.status('looking')
                 try:
                     found = self.look()
+                    if found.get('held') and found['box'] and self.looks < self.max_looks:
+                        self.io.status('the item clings to the gripper: dropping it again')
+                        self.skills += self.task.drop_again(self.io, found['box'])
+                        found = self.look()
                 except VLMError as e:
                     if isinstance(e, VLMUnavailable):
                         self.unavailable = e
@@ -82,8 +87,8 @@ class LocateService:
                     return False, dict(error=self.vlm_error)
                 if found['box'] is None:
                     return False, dict(error='no box seen', problems=found['problems'])
-                if found.get('error'):
-                    return False, dict(error=found['error'], problems=found['problems'])
+                if found.get('error') or found.get('held'):
+                    return False, dict(error=found.get('error') or 'the item still clings to the gripper', problems=found['problems'])
                 sig = signature(found['box'], found['unexpected_objects'])
                 why = self.library.why_not_active(sig)
                 if why:
@@ -141,5 +146,5 @@ def run(io, vlm, library, max_looks=6, timeout_s=1800.0, task=None):
     ok = bool(res['success'])
     library.finish_run(ok, counts=not svc.vlm_error)
     failure = '' if ok else (f'vlm_error: {svc.vlm_error}' if svc.vlm_error else f"{res['failure_code'] or 'tree_failed'}: {res.get('message', '')}".rstrip(': '))
-    return dict(out, claimed_success=ok, failure=failure, events=res['events'], skills=skills_from_events(res['events']),
+    return dict(out, claimed_success=ok, failure=failure, events=res['events'], skills=skills_from_events(res['events']) + svc.skills,
                 looks=svc.log, recordings_after=library.recordings(), env_id_after=library.active)

@@ -26,7 +26,6 @@ from tf2_msgs.msg import TFMessage
 from .sim_client import SimClient, SimError
 from .skills import DT, NAMES, Arm
 
-VIEW = 720                                                        # pixels, square, per policy camera
 CAMERAS = {'overhead': 'robot0_eye_in_hand', 'front': 'agentview'}  # LIBERO's two standard policy cameras
 VIDEO = ('agentview', 640, 480)
 VIDEO_EVERY = 2                                                   # steps: 10 frames per simulated second
@@ -54,6 +53,8 @@ class Bridge(Node):
         self.load(0, 0)
         self.create_service(ResetScene, '/sim/reset', self.on_reset, callback_group=cb)
         self.create_service(GetGroundTruth, '/sim/ground_truth', self.on_truth, callback_group=cb)
+        self.finished = {}  # goal id -> result of the last skills, see LiberoIO._result
+        self.create_service(Trigger, '/sim/finished', self.on_finished, callback_group=cb)
         for name in ('look', 'robot', 'settle'):
             self.create_service(Trigger, f'/sim/{name}', lambda _q, r, f=getattr(self, name): self.trigger(f, r), callback_group=cb)
         self.servers = [ActionServer(self, Skill, f'/skills/{n}', callback_group=cb, execute_callback=lambda h, n=n: self.execute(n, h),
@@ -104,6 +105,10 @@ class Bridge(Node):
             res.message = repr(e)
         return res
 
+    def on_finished(self, _q, res):
+        res.success, res.message = True, json.dumps(self.finished)
+        return res
+
     def robot(self):
         return dict(tip=self.arm.tip(), width=self.arm.s['width'], t=self.t)
 
@@ -117,13 +122,13 @@ class Bridge(Node):
         self.arm.hold(1)  # gives the pictures a new time stamp
         cams = {}
         for name, cam in CAMERAS.items():
-            info, raw = self.sim.call('render', camera=cam, width=VIEW, height=VIEW)
+            info, raw = self.sim.call('view', camera=cam)
             f, cx, cy = info['f'], info['cx'], info['cy']
-            self.infos[name].publish(CameraInfo(header=self.header(name), width=VIEW, height=VIEW, k=[f, 0.0, cx, 0.0, f, cy, 0.0, 0.0, 1.0]))
+            self.infos[name].publish(CameraInfo(header=self.header(name), width=info['width'], height=info['height'], k=[f, 0.0, cx, 0.0, f, cy, 0.0, 0.0, 1.0]))
             self.images[name].publish(self.image_msg(info, raw, name))
             cams[name] = info
         s = self.stamp()
-        return dict(self.robot(), cameras=cams, stamp=[s.sec, s.nanosec])
+        return dict(self.robot(), cameras=cams, stamp=[s.sec, s.nanosec], instruction=info['instruction'])
 
     def load(self, task, init, **files):
         self.arm.reset(self.sim.call('load', task=task, init=init, **files)[0])
@@ -131,6 +136,7 @@ class Bridge(Node):
         r = self.arm.run('home')
         if not r['success']:
             raise SimError(f"home after the reset: {r['message']}")
+        self.arm.reset(self.sim.call('begin')[0])
 
     def on_reset(self, q, res):
         try:
@@ -152,6 +158,7 @@ class Bridge(Node):
         yaw = (yaw + math.pi / 4) % (math.pi / 2) - math.pi / 4
         res.state_json = json.dumps(dict(cubes={target: o[target][:3]}, box=[*o['basket'][:2], yaw],
                                          in_box=[target] if d['success'] else [], control_steps=d['steps'], extents=d['extents'],
+                                         first_success=d['first_success'], fault=d['fault'], disturbance=d.get('disturbance'),
                                          others={k: v[:3] for k, v in o.items() if k not in (target, 'basket')}))
         return res
 
@@ -171,6 +178,7 @@ class Bridge(Node):
                 self.goal = None
         for k, v in r.items():
             setattr(res, k, v)
+        self.finished = dict(list(self.finished.items())[-4:] + [(bytes(handle.goal_id.uuid).hex(), r)])
         self.get_logger().info(f"{name}: {'ok' if r['success'] else r['failure_code']} ({r['message']}) sim {r['sim_duration']:.2f}s "
                                f"width {r['gripper_width']:.3f}")
         if handle.is_cancel_requested:

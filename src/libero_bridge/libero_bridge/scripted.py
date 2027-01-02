@@ -17,20 +17,23 @@ from .sim_client import SimClient
 from .skills import Arm
 
 
+def open_sim(python=None, libero=None, script=None):
+    script = script or str(Path(__file__).resolve().parents[1] / 'sim' / 'libero_sim.py')
+    if not Path(script).exists():
+        from ament_index_python.packages import get_package_share_directory
+        script = get_package_share_directory('libero_bridge') + '/sim/libero_sim.py'
+    return SimClient(script, python or os.environ.get('LIBERO_PYTHON', '/root/micromamba/envs/libero/bin/python'),
+                     libero or os.environ.get('LIBERO_ROOT'))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--tasks', type=int, nargs='+', default=list(range(10)))
     ap.add_argument('--init', type=int, default=0)
     ap.add_argument('--noise', type=float, default=0.0, help='1 = errors of 5 mm sideways, 8 mm in height, 5 mm at the basket')
     ap.add_argument('--no-replay', action='store_true', help='plan every drop')
-    ap.add_argument('--python', default=os.environ.get('LIBERO_PYTHON', '/root/micromamba/envs/libero/bin/python'))
-    ap.add_argument('--libero', default=os.environ.get('LIBERO_ROOT'))
-    ap.add_argument('--sim', default=str(Path(__file__).resolve().parents[1] / 'sim' / 'libero_sim.py'))
     a = ap.parse_args()
-    if not Path(a.sim).exists():
-        from ament_index_python.packages import get_package_share_directory
-        a.sim = get_package_share_directory('libero_bridge') + '/sim/libero_sim.py'
-    sim, rng, good, recorded = SimClient(a.sim, a.python, a.libero), random.Random(a.init), 0, None
+    sim, rng, good, recorded = open_sim(), random.Random(a.init), 0, None
     with tempfile.TemporaryDirectory() as rec:
         arm = Arm(lambda act: sim.call('step', action=act)[0], rec)
 

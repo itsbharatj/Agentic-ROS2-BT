@@ -12,6 +12,19 @@ TREE = '''<root BTCPP_format="4" main_tree_to_execute="M"><BehaviorTree ID="M"><
 </Sequence></ForceFailure></Fallback></Sequence></RetryUntilSuccessful></BehaviorTree></root>'''
 
 
+def next_skill(prompt):
+    """A sensible choice for vlm_skills from the text of its prompt."""
+    state = prompt.split('STATE: ')[1].split('RECORDINGS')[0]
+    look, last = prompt.split('LAST LOOK')[1].split('YOUR NOTES')[0], state.split('last call: ')[1]
+    if 'the item is in the basket' in look:
+        return 'done'
+    if 'holding nothing' not in state:
+        return 'place' if last.startswith(('carry -> ok', 'place')) else 'carry'
+    if last.startswith('approach -> ok'):
+        return 'grasp'
+    return 'look' if 'since)' in look or 'FAILED' in last or 'not on the floor' in look else 'approach'
+
+
 def oracle_client(noise):
     def make(log_dir, referee, scene):
         rng, todo = random.Random(scene['index']), []
@@ -20,8 +33,7 @@ def oracle_client(noise):
             return [p[0] + rng.uniform(-noise, noise), p[1] + rng.uniform(-noise, noise)]
 
         def marks(x, y, z):
-            left, right = referee.io.camera().to_pixels(x, y, z)
-            return jitter(left), jitter(right)
+            return tuple(p and jitter(p) for p in referee.io.camera().to_pixels(x, y, z))
 
         def corners(lo, hi, z):
             return [marks(x, y, z)[0] for x, y in ((lo[0], lo[1]), (hi[0], lo[1]), (hi[0], hi[1]), (lo[0], hi[1]))]
@@ -30,10 +42,12 @@ def oracle_client(noise):
             return dict(dict.fromkeys(('mark_left_view', 'mark_right_view', 'mark_height_m', 'height_m', 'edge_pixels', 'opening_m')),
                         action=action, **kw)
 
-        def answer(purpose, _prompt, _png):
+        def answer(purpose, prompt, _png):
             if purpose == 'plan':
                 return dict(tree_xml=TREE, segments=[dict(name='pick', kind='variable', reason='r', recording=None),
                                                      dict(name='drop', kind='fixed', reason='r', recording='drop')])
+            if 'Choose ONE skill' in prompt:
+                return dict(observation='oracle', notes='oracle', actions=[dict(action=next_skill(prompt), recording=None)])
             t = referee.truth()
             target, ext = next(iter(t['cubes'])), t['extents']
 
@@ -42,7 +56,7 @@ def oracle_client(noise):
             if purpose == 'locate':
                 objs = []
                 for n in ext:
-                    if n == 'basket':
+                    if n == 'basket' or marks(*center(n))[0] is None or marks(*center(n))[1] is None:
                         continue
                     (lo, hi), c = ext[n], center(n)
                     left, right = marks(c[0], c[1], hi[2])

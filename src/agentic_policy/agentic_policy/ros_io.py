@@ -100,7 +100,7 @@ class RosIO(Node):
             raise InfraError(f'{name} rejected the goal')
         r = handle.get_result_async()
         try:
-            self.wait(r.done, timeout, f'{name} to finish')
+            return self._result(handle, r, name, timeout)
         except BaseException:  # also Ctrl-C: never leave the arm running on its own
             handle.cancel_goal_async()
             try:
@@ -108,7 +108,10 @@ class RosIO(Node):
             except InfraError:
                 pass
             raise
-        return r.result().result
+
+    def _result(self, _handle, future, name, timeout):
+        self.wait(future.done, timeout, f'{name} to finish')
+        return future.result().result
 
     def sim_now(self):
         return self.get_clock().now().nanoseconds * 1e-9
@@ -145,8 +148,8 @@ class RosIO(Node):
         j = self._joints
         return j['joint7'] + j['joint8'] if 'joint7' in j and 'joint8' in j else None
 
-    def skill(self, name, x=0.0, y=0.0, z=0.0, yaw=0.0, value=0.0, timeout=600.0):
-        g = Skill.Goal()
+    def skill(self, name, x=0.0, y=0.0, z=0.0, yaw=0.0, value=0.0, timeout=600.0, recording='', record_as=''):
+        g = Skill.Goal(recording=recording, record_as=record_as)
         g.target.position.x, g.target.position.y, g.target.position.z = float(x), float(y), float(z)
         g.target.orientation.z, g.target.orientation.w = math.sin(yaw / 2), math.cos(yaw / 2)
         g.value = float(value)

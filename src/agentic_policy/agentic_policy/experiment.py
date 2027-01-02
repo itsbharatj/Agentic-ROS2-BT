@@ -11,7 +11,7 @@ import time
 import traceback
 from pathlib import Path
 
-from . import policy_vlm_bt, policy_vlm_only
+from . import policy_vlm_bt, policy_vlm_only, policy_vlm_skills
 from .attempt import Attempt
 from .library import Library
 from .metrics import by_purpose, drops, failure_codes, split_time
@@ -21,9 +21,9 @@ from .vlm import DEFAULT_CAP, DEFAULT_MODEL, CallBudget, VLMClient, VLMUnavailab
 POLICIES = ('vlm_bt', 'vlm_only')
 
 
-def schedule(scenes):
-    """vlm_bt goes first on even scenes, vlm_only on odd ones."""
-    return [(s, p) for s in scenes for p in (POLICIES if s['index'] % 2 == 0 else POLICIES[::-1])]
+def schedule(scenes, policies=POLICIES):
+    """The policies take turns in going first (with two: vlm_bt on even scenes, vlm_only on odd ones)."""
+    return [(s, p) for s in scenes for k in [s['index'] % len(policies)] for p in (*policies[k:], *policies[:k])]
 
 
 def write_json(path, d):
@@ -67,6 +67,8 @@ def run_episode(io, referee, vlm, scene, policy, library, actions_per_call=1, ma
     since, t0 = len(vlm.calls), time.monotonic()
     if policy == 'vlm_bt':
         out = policy_vlm_bt.run(io, vlm, library, task=task)
+    elif policy == 'vlm_skills':
+        out = policy_vlm_skills.run(io, vlm, library, task)
     else:
         out = policy_vlm_only.run(io, vlm, max_steps=max_steps, actions_per_call=actions_per_call, task=task)
     wall = time.monotonic() - t0
@@ -145,11 +147,13 @@ def make_config(a):
                 actions_per_call=a.actions_per_call, model=a.model, recordings_dir=str(a.recordings_dir.resolve()))
 
 
-def run_schedule(a, m, open_ros=None, make_referee=None, task_of=lambda scene: None, make_vlm=None):
-    """Run what is left of a manifest's scenes. The last four arguments are for another cell (see libero_bridge)."""
+def run_schedule(a, m, open_ros=None, make_referee=None, task_of=lambda scene: None, make_vlm=None, policies=POLICIES,
+                 before=lambda: None):
+    """Run what is left of a manifest's scenes. The arguments after m are for another cell (see libero_bridge); before() runs
+    ahead of each episode."""
     Snapshot(a.run_dir, a.recordings_dir).settle()  # after a killed run
     (a.run_dir / 'episodes').mkdir(exist_ok=True)
-    plan = schedule(m['scenes'])
+    plan = schedule(m['scenes'], policies)
     todo = [(s, p) for s, p in plan if not episode_path(a.run_dir, s, p).exists()]
     print(f'{len(plan) - len(todo)}/{len(plan)} episodes done')
     if a.list or not todo:
@@ -172,6 +176,7 @@ def run_schedule(a, m, open_ros=None, make_referee=None, task_of=lambda scene: N
             events = io.create_subscription(String, '/bt/events', attempt.on_event, 1000)
             snap = Snapshot(a.run_dir, a.recordings_dir)
             snap.take(path, attempt.id)
+            before()
             library = Library(a.run_dir / 'library', a.recordings_dir)
             rec = None
             try:

@@ -27,10 +27,13 @@ RIM = 0.14                                   # basket rim
 MAX_HANG = 0.165                             # a 0.195 m tall object held 0.030 below its top
 SAFE_Z = 0.25                                # empty gripper over standing objects
 CARRY_POSE = (-0.05, 0.05, 0.34, 0.0)        # RIM + MAX_HANG + margin: any held object passes over the rim
-LOOK_POSE = (-0.10, 0.0, 0.58, 0.0)          # home: the wrist camera sees the floor and the basket from above
+LOOK_POSE = (-0.10, 0.05, 0.62, 0.0)         # home: the wrist camera sees the floor and the basket from above
 WORKSPACE = ((-0.35, 0.35), (-0.42, 0.42), (0.008, 0.65))
 MAX_EARLY = 0.012                            # contact higher than this above the grasp height: a finger stands on something
 HELD_MIN = 0.006                             # fingers closed on nothing end below this
+HELD_MAX = OPEN - 0.004                      # fingers that stay this wide open did not close at all
+PROBE_RISE = 0.06                            # after a drop: rise this much, then close on the way up to feel whether the item left
+STUCK = 'the item did not leave the open gripper; it is held again at the carry pose'
 NAMES = ('home', 'approach', 'grasp', 'carry', 'place_at', 'replay', 'move_to', 'set_gripper')
 
 
@@ -165,8 +168,12 @@ class Arm:
             self.grip = 0.0
             self.holding = False
         else:
-            self.holding = self.s['width'] > HELD_MIN
+            self.holding = self.feels_item()
         return self.holding
+
+    def feels_item(self):
+        """From the finger position alone, with the fingers pressing."""
+        return HELD_MIN < self.s['width'] < HELD_MAX
 
     def _until(self, cond, n):
         pos, rot = np.array(self.s['tip']), np.array(self.s['rot'])
@@ -177,7 +184,7 @@ class Arm:
         return cond()
 
     def held(self):
-        return self.holding and self.s['width'] > HELD_MIN
+        return self.holding and self.feels_item()
 
     def need_held(self, where):
         if not self.held():
@@ -249,7 +256,7 @@ class Arm:
             w = self.s['width']
             self.open()
             self.line(px, py, pz + APPROACH, yaw)
-            why = note if early else f'fingers closed to {w:.3f} m, nothing between them. {note}'.strip()
+            why = note if early else 'the fingers did not close' if w >= HELD_MAX else f'fingers closed to {w:.3f} m, nothing between them. {note}'.strip()
             raise SkillError('missed_grasp', f'{why}; opened and lifted again')
         return note
 
@@ -284,8 +291,12 @@ class Arm:
         self.open()
         self.hold(2)
         opened = self.s['width'] > OPEN - 0.01
+        stuck = z >= RIM and self.stuck_after_drop(x, y, z, yaw)  # a put-back on the floor would only grip the item again
         self.line(x, y, max(z, CARRY_POSE[2]), yaw, exact=False)
         self.line(*CARRY_POSE)
+        if stuck:
+            raise SkillError('place_failed', STUCK)
+        self.open()
         samples, self.samples = self.samples, None
         if not opened:
             raise SkillError('place_failed', 'the gripper did not open')
@@ -301,6 +312,17 @@ class Arm:
             tmp.write_text(json.dumps(d))
             os.replace(tmp, path)
             return f'recorded {path}'
+
+    def stuck_after_drop(self, x, y, z, yaw):
+        """An item can cling to an open finger. Close once while still over the basket: if the fingers meet something, the item is
+        still there, and is held again. Otherwise the gripper opens on the way back."""
+        self.line(x, y, z + PROBE_RISE, yaw, exact=False)
+        self.grip = 1.0
+        self.line(x, y, max(z, CARRY_POSE[2]), yaw, exact=False)
+        self.close()
+        if not self.holding:
+            self.grip = -1.0
+        return self.holding
 
     def do_replay(self, name):
         """Send the recorded tool goals again, step by step. They are absolute, so small start errors do not add up."""
@@ -320,14 +342,19 @@ class Arm:
                                           'start of the recording')
         if not self.held():
             raise SkillError('dropped', 'nothing is held')
+        dropped = stuck = False
         for g, grip, tip in zip(goals, grips, tips):
             if math.dist(self.s['tip'], tip) > 0.03:
                 raise SkillError('aborted', 'the arm left the recorded path')
-            if grip < 0 and self.grip > 0:
+            if grip < 0 and self.grip > 0 and not dropped:
                 self.need_held('before the release point')
-                self.holding = False
-            self.grip = grip
+                self.holding, dropped = False, True
+            elif grip < 0 and self.grip > 0 and not stuck:  # end of the check that place_at makes after a drop
+                stuck = self.holding = self.feels_item()
+            self.grip = 1.0 if stuck else grip
             self.step(g[:3], np.array(g[3:]).reshape(3, 3))
+        if stuck:
+            raise SkillError('place_failed', STUCK)
         if self.s['width'] < OPEN - 0.01:
             raise SkillError('place_failed', 'the gripper did not open')
 
