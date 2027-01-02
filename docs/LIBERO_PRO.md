@@ -71,7 +71,20 @@ Left after 1 to 3: D01, D02, D11, D13, D15, D16, D17, D18. After rule 4: **D01**
 - Infrastructure failures and usage limits are not results. Such an episode is run again, and the number is reported.
 - No changes to code or prompts during the run.
 
-Estimated VLM calls: see the pilot below.
+**Estimated VLM calls: about 300.** Per undisturbed episode 3 (`vlm_bt`), 8 (`vlm_skills`) and 9 (`vlm_only`); per disturbed one 4 to 5, 12 and 12. That gives 58 + 160 + 81. Only the disturbed
+D02 numbers and the undisturbed 3 and 9 were measured. About 80 minutes at 2 minutes and 20 seconds per episode, at a list price of roughly $12.
+
+## Pilot
+
+One case, D02, task 1, state 48, each policy once, with the real VLM. It is not a result.
+
+| | Clean | Calls | Time | Steps | How |
+|---|---|---|---|---|---|
+| `vlm_bt` | yes | 4 | 76 s | 505 | Dropped beside the moved basket, looked again, picked again |
+| `vlm_skills` | yes | 12 | 68 s | 489 | The same |
+| `vlm_only` | yes | 12 | 79 s | 268 | Saw that the basket had moved before letting go, and followed it |
+
+The time of `vlm_bt` includes writing its tree, which it does in every episode here. So its usual time advantage may vanish.
 
 ## Measures
 

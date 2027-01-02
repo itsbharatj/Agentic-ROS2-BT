@@ -27,6 +27,10 @@ ros2 run libero_bridge summary runs/libero1
 - The size of the basket is known (not its position), like the box in the YAM cell.
 - `vlm_bt`: each look is told what the first look of the same run reported. `vlm_only` has its notes and history.
 
+- After a drop, the gripper closes once above the basket. If it meets the item, the drop failed (`place_failed`) and the item is held again. If a look still finds the target at the
+  gripper, it is dropped again: by code for `vlm_bt` and `vlm_skills`, by its own moves for `vlm_only`, which is told so.
+- `--policies` can add `vlm_skills`: the same skills as the tree, called one at a time by the VLM.
+
 ## What a recorded drop means here
 Objects differ in height, so the drop uses heights that suit every object up to 0.195 m tall. An object stood on the floor when gripped, so it
 hangs below the fingertips by the grasp height, at most 0.165 m. The carry pose is at 0.34 m, where every object clears the 0.14 m rim. The release is
@@ -44,6 +48,26 @@ stored positions cover all 500 states. `summary` prints how often a drop was rea
 - Simulated time stands still while the VLM thinks.
 - The arm moves to the home pose before the episode starts, for both policies.
 - In every task the target stands at one of only two places (within about 1 cm). The policies are not told.
+
+## LIBERO-Pro 2.0
+Its runtime disturbances D01 to D20 of `libero_object`, in its own simulator. What each one does here, and the proposed protocol: [LIBERO_PRO.md](../../docs/LIBERO_PRO.md).
+
+Set-up, once, from its `evaluation.zip` and `assets.zip`, below `.deps/libero_pro`:
+- `simulator/`: its `simulator-source`, with the asset folder copied to `simulator/libero/libero/assets`
+- `bddl_libero_object/`: `service-source/assets/bddl/libero-pro2.0-1680-v1/libero_object`
+- `cfg/config.yaml`: LIBERO's path file, pointing into `simulator/libero/libero`
+- a conda environment `libero-pro` with Python 3.8, mujoco 3.2.3, robosuite 1.4.0, numpy 1.22.4, bddl 1.0.1, future, jupytext, networkx, numba, scipy, opencv, easydict, gym, cloudpickle, matplotlib
+
+```
+source scripts/libero_pro_env.sh
+ros2 run libero_bridge pro_check --cases D01 D02 --tasks 1 8 --init 11      # ground-truth poses, no VLM, no ROS servers needed
+ros2 launch libero_bridge libero.launch.py recordings_dir:=$PWD/runs/pro1_rec                # terminal 1
+ros2 run libero_bridge experiment --run-dir runs/pro1 --recordings-dir runs/pro1_rec --cases D02 --tasks 1 --inits 48 \
+    --policies vlm_bt vlm_skills vlm_only --max-episodes 3 --video                                                     # terminal 2
+```
+- The disturbance is armed when the policy starts: after 10 settling steps and the move to the home pose.
+- Images, robot state and the instruction reach the skills and the policies through its observation filter, rendered at every step. No policy is told about a disturbance; only the scorer's ground truth holds its log.
+- Camera calibration is the one from before the disturbance.
 
 ## Variants of LIBERO
 Launch arguments `suite`, `env_class` ("module:Class") and `assets`, and the scene keys `bddl`, `init_file` and `env_class`, replace LIBERO's own files.

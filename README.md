@@ -73,12 +73,12 @@ and this project's code rejected the VLM's correct report of it. Not comparable 
 | Part | State |
 |---|---|
 | Behavior tree executor | Done; 68 tests pass against mock skills |
-| Policies, experiment runner, report | Done; 71 tests pass with a fake VLM |
+| Policies, experiment runner, report | Done; 75 tests pass with a fake VLM |
 | Simulated YAM cell and skills | Done; scripted run with known cube poses boxed 40 of 40 cubes over 10 scenes |
 | Web console | Done; 61 tests pass on fake runs |
 | Stress suite: long tasks with faults, safety, plan approval | Done; first experiment, 48 runs |
 | LIBERO basket tasks | Done; first comparison, 40 runs |
-| LIBERO-Pro 2.0 mid-task disturbances | Planned |
+| LIBERO-Pro 2.0 mid-task disturbances | All 20 run; scripted check with known poses solved 37 of 40. One pilot case per policy. [Protocol](docs/LIBERO_PRO.md) proposed, comparison not run |
 
 ## How it works
 
